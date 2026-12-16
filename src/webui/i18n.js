@@ -2,6 +2,9 @@
 // Translate UI text only. Device names, file names, clipboard content and diagnostic logs stay intact.
 const WL_I18N = (() => {
   const zh = {
+    "Screen edge resistance": "屏幕边缘阻尼",
+    "Push farther past the edge to cross screens. Higher values require more outward movement; 0 turns resistance off. Moving back inside resets it. Applies in both directions.": "到达边缘后，继续向外拖移才能跨屏。数值越大，需要继续拖移的距离越长；0 为关闭。移回屏幕内即清零，双向生效。",
+    "Input setting saved. Reconnecting if needed.": "输入设置已保存，连接将在需要时重新建立。",
     "Devices": "设备", "Files": "文件", "Clipboard": "剪贴板", "Sound": "声音", "Activity": "活动日志", "Settings": "设置",
     "Your computers and phones running WinLink.": "运行 WinLink 的电脑和手机。",
     "Keyboard and mouse": "键盘与鼠标", "Printers": "打印机", "Game controllers": "游戏控制器", "Different networks": "跨网络连接",

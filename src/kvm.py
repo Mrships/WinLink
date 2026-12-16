@@ -69,12 +69,23 @@ def input_profiles(value):
     return out
 
 
-def input_environment(mode, profiles):
+EDGE_ENV = "WINLINK_EDGE_DISTANCE_V1"
+
+
+def edge_distance(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 <= value <= 300 or int(value) != value:
+        raise ValueError("Edge resistance must be between 0 and 300 pixels")
+    return int(value)
+
+
+def input_environment(mode, profiles, distance=0):
     env = os.environ.copy()
     # Only the sharing engine scales input. Clients never scale it for a second time.
     env.pop(PROFILE_ENV, None)
+    env.pop(EDGE_ENV, None)
     if mode == "server":
         env[PROFILE_ENV] = json.dumps(input_profiles(profiles), separators=(",", ":"))
+        env[EDGE_ENV] = str(edge_distance(distance))
     return env
 
 
@@ -359,6 +370,7 @@ class Engine:
         self.link = None
         self.problem = ""              # why administrator rights aren't in use, if they were wanted
         self.input_profiles = {}
+        self.edge_distance = 0
 
     @property
     def running(self):
@@ -398,7 +410,7 @@ class Engine:
         if self.link is None:
             self.link = kvm_elevated.Link(self.on_event)
         try:
-            self.link.start(mode, self.input_profiles)
+            self.link.start(mode, self.input_profiles, self.edge_distance)
         except kvm_elevated.Declined as e:
             self.problem = f"Not over admin windows: {e}."
             self.elevated = False              # don't ask again until it's switched on again
@@ -426,7 +438,7 @@ class Engine:
             self.proc = subprocess.Popen([core, mode, "--settings", self.files.settings, "--new-instance"],
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                          text=True, errors="replace", creationflags=flags,
-                                         env=input_environment(mode, self.input_profiles))
+                                         env=input_environment(mode, self.input_profiles, self.edge_distance))
             proc = self.proc
         threading.Thread(target=self._read, args=(proc,), daemon=True, name=f"deskflow {mode}").start()
         log.info("keyboard and mouse: deskflow-core %s started", mode)
@@ -763,6 +775,19 @@ class Sharing:
                 self._apply_server()                    # restarts Deskflow with the new keys
         self.on_change()
 
+    def set_edge_resistance(self, value):
+        value = edge_distance(value)
+        if not self.profiles_available:
+            raise ValueError("Install the enhanced engine first")
+        with self.lock:
+            if self.conf.get("edge_resistance", 60) == value:
+                return
+            self.conf["edge_resistance"] = value
+            self._save()
+            if self.role == "server":
+                self._apply_server()
+        self.on_change()
+
     def set_input_speed(self, pid, kind, value):
         """Profiles belong to a paired Windows device ID, not its changeable display name."""
         peer = self.node.peers.get(pid)
@@ -871,7 +896,7 @@ class Sharing:
                                    for pid, c in ready if self.node.peers.get(pid) is not None
                                    and self.node.peers[pid].os == "windows"})
         key = tuple(sorted((n, xy) for n, xy in positions.items())) + tuple(sorted(c["fp"] for _, c in ready)) \
-            + ("swap",) + tuple(swapped) + (json.dumps(profiles, sort_keys=True),)
+            + ("swap",) + tuple(swapped) + (json.dumps(profiles, sort_keys=True), self.conf.get("edge_resistance", 60))
         if key == self.applied and self.engine.running:
             self._sync_phones(ready)
             return
@@ -879,6 +904,7 @@ class Sharing:
         self.files.write_settings(me, screens=list(positions), swapped=swapped)
         self.files.write_layout(positions)
         self.engine.input_profiles = profiles
+        self.engine.edge_distance = edge_distance(self.conf.get("edge_resistance", 60))
         self.applied = key
         self.role = "server"
         self.engine.start("server")
@@ -1344,6 +1370,7 @@ class Sharing:
             "allow": bool(self.conf.get("allow", True)),
             "swap_keys": bool(self.conf.get("swap_keys", True)),
             "profiles_available": self.profiles_available,
+            "edge_resistance": self.conf.get("edge_resistance", 60),
             "can_elevate": IS_WIN and self.engine is not None,
             "elevated": bool(self.conf.get("elevated")) and IS_WIN,
             "elevated_problem": self.engine.problem if self.engine is not None else "",

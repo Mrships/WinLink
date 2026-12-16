@@ -380,6 +380,10 @@ class Api(metaclass=_SafeMethods):
         self._app.kvm.set_swap_keys(mode == "mac")
         return True
 
+    def kvm_edge_resistance(self, value):
+        self._app.kvm.set_edge_resistance(value)
+        return True
+
     def kvm_input_speed(self, pid, kind, value):
         self._app.kvm.set_input_speed(str(pid), str(kind), value)
         return True

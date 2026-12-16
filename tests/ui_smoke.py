@@ -24,6 +24,7 @@ with sync_playwright() as p:
         kvm_reset_input_speed: async (...args) => { calls.push(['reset', ...args]); return true; }
       }};
       window.pywebview.api.kvm_shortcut_mode = async (...args) => { calls.push(['mode', ...args]); return true; };
+      window.pywebview.api.kvm_edge_resistance = async (...args) => { calls.push(['edge', ...args]); return true; };
       window.pywebview.api.kvm_pinch_zoom = async (...args) => { calls.push(['pinch', ...args]); return true; };
       state.devices[0].name = 'Settings';
       state.kvm.computers[0].name = 'Settings';
@@ -46,6 +47,17 @@ with sync_playwright() as p:
     page.wait_for_function("!savingShortcut")
     assert page.evaluate("calls.at(-1)") == ["mode", "mac"]
     assert "波浪号" in page.locator("#kvm").inner_text()
+    edge = page.locator('input[data-edge]')
+    assert edge.count() == 1 and edge.input_value() == "60"
+    assert edge.get_attribute("aria-label") == "屏幕边缘阻尼"
+    before_edge = len(page.evaluate("calls"))
+    edge.evaluate("el => {el.focus();el.value='120';el.dispatchEvent(new Event('input',{bubbles:true}));}")
+    assert edge.locator("xpath=following-sibling::output").inner_text() == "120 px"
+    assert len(page.evaluate("calls")) == before_edge
+    edge.dispatch_event("change")
+    page.wait_for_function("!savingInput")
+    assert page.evaluate("calls.at(-1)") == ["edge", 120]
+    assert page.locator('input[data-edge]').input_value() == "120"
     slider = page.locator('input[data-speed="pointer"][data-id="1"]')
     assert slider.count() == 1 and slider.is_enabled()
     assert slider.get_attribute("aria-label").startswith("指针速度")
@@ -88,6 +100,10 @@ with sync_playwright() as p:
     page.wait_for_function("!savingInput")
     assert page.locator('input[data-speed="pointer"][data-id="1"]').input_value() == "1.25"
     assert "失败" in page.locator("#toast").text_content()
+    page.evaluate("() => { window.pywebview.api.kvm_edge_resistance = async () => null; }")
+    page.locator('input[data-edge]').evaluate("el => {el.value='200';el.dispatchEvent(new Event('change',{bubbles:true}));}")
+    page.wait_for_function("!savingInput")
+    assert page.locator('input[data-edge]').input_value() == "120"
     # Redraw and language switching are reversible; names and clipboard text are never translated.
     page.evaluate("render(state)")
     page.evaluate("go('settings')")
@@ -99,11 +115,13 @@ with sync_playwright() as p:
     # An ordinary Deskflow must never show apparently functional controls.
     page.evaluate("state.kvm.profiles_available=false; render(state); go('devices')")
     assert page.locator('input[data-speed]:enabled').count() == 0
+    assert page.locator('input[data-edge]:enabled').count() == 0
     assert page.locator('input[data-inertia]:enabled').count() == 0
     assert page.locator('input[data-pinch]:enabled').count() == 0
     # Client-only mode has no sliders controlling the wrong machine.
     page.evaluate("state.kvm.share=false; state.kvm.role='client'; render(state)")
     assert page.locator('input[data-speed]').count() == 0
+    assert page.locator('input[data-edge]').count() == 0
     assert not errors, errors
     browser.close()
 print("UI checks passed: sliders, numeric feedback, per-device isolation, inertia, reset, save failure, languages and content preservation")

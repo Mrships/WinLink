@@ -539,3 +539,9 @@ downloads include its engine, built from Deskflow's v1.27.0 source with the incl
 [python-zeroconf](https://github.com/python-zeroconf/python-zeroconf),
 [sounddevice](https://github.com/spatialaudio/python-sounddevice),
 [cryptography](https://github.com/pyca/cryptography) and the [noble](https://paulmillr.com/noble/) libraries.
+
+### Distance-based screen edge resistance (2026.12.16.3)
+
+A shared control under Keyboard and mouse sets how far you must keep pushing outward after reaching an edge: 0–300 input pixels, default 60. Zero disables it. First contact, waiting, and movement parallel to the edge do not cross the barrier; moving inward resets it. It applies to all linked screen edges, in both directions, independently of the Windows pointer-speed multiplier. Release the slider to save. Only the sharing Mac needs this update.
+
+Pinch zoom now sends one compatible zoom level at a time, at most once per 75 ms, with a bounded backlog and no zoom tail after lifting. Reversing the gesture discards pending movement in the old direction. Office and browser zoom levels remain application-defined; this does not synthesize native Windows precision-touchpad gestures.

@@ -1,8 +1,17 @@
 diff --git a/src/lib/deskflow/IPrimaryComputer.cpp b/src/lib/deskflow/IPrimaryComputer.cpp
-index 6b45882..5a345e5 100644
+index 6b45882..7dad367 100644
 --- a/src/lib/deskflow/IPrimaryComputer.cpp
 +++ b/src/lib/deskflow/IPrimaryComputer.cpp
-@@ -50,9 +50,13 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
+@@ -43,6 +43,8 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
+   auto *info = (MotionInfo *)malloc(sizeof(MotionInfo));
+   info->m_x = x;
+   info->m_y = y;
++  info->m_dx = info->m_dy = 0;
++  info->m_raw = false;
+   return info;
+ }
+ 
+@@ -50,9 +52,13 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
  // IPrimaryComputer::WheelInfo
  //
  
@@ -18,10 +27,17 @@ index 6b45882..5a345e5 100644
    info->m_yDelta = yDelta;
    return info;
 diff --git a/src/lib/deskflow/IPrimaryComputer.h b/src/lib/deskflow/IPrimaryComputer.h
-index c0351bb..720ac4c 100644
+index c0351bb..45c72bb 100644
 --- a/src/lib/deskflow/IPrimaryComputer.h
 +++ b/src/lib/deskflow/IPrimaryComputer.h
-@@ -51,11 +51,15 @@ public:
+@@ -46,16 +46,22 @@ public:
+   public:
+     int32_t m_x;
+     int32_t m_y;
++    int32_t m_dx, m_dy;
++    bool m_raw;
+   };
+   //! Wheel motion event data
    class WheelInfo
    {
    public:
@@ -69,7 +85,7 @@ index 4a35070..3543905 100644
    // for double click coalescing.
    double m_lastClickTime;
 diff --git a/src/lib/platform/OSXComputer.mm b/src/lib/platform/OSXComputer.mm
-index a09d3f4..9238c89 100644
+index a09d3f4..cb58374 100644
 --- a/src/lib/platform/OSXComputer.mm
 +++ b/src/lib/platform/OSXComputer.mm
 @@ -7,6 +7,7 @@
@@ -132,7 +148,29 @@ index a09d3f4..9238c89 100644
    // FIXME -- allow system to enter power saving mode
  
    if (m_clipboardTimer != nullptr) {
-@@ -1049,10 +1069,10 @@ static inline bool needsEventNumber()
+@@ -1003,14 +1023,19 @@ static inline bool needsEventNumber()
+     CGFloat x = mx - m_xCursor;
+     CGFloat y = my - m_yCursor;
+ 
+-    if ((x == 0 && y == 0) || (mx == m_xCenter && mx == m_yCenter)) {
++    const int32_t dx = (int32_t)CGEventGetIntegerValueField(event, kCGMouseEventDeltaX);
++    const int32_t dy = (int32_t)CGEventGetIntegerValueField(event, kCGMouseEventDeltaY);
++    if (x == 0 && y == 0 && dx == 0 && dy == 0) {
+       return true;
+     }
+ 
+     m_xCursor = (int32_t)mx;
+     m_yCursor = (int32_t)my;
+ 
+-    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_xCursor, m_yCursor));
++    // Preserve outward movement even when macOS clamps the cursor at an edge.
++    auto *motion = MotionInfo::alloc(m_xCursor, m_yCursor);
++    motion->m_dx = dx; motion->m_dy = dy; motion->m_raw = true;
++    sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, motion);
+   } else {
+     // motion on secondary computer.  the cursor is frozen (see leave()), so read
+     // raw deltas from the event instead of diffing position.
+@@ -1049,10 +1074,10 @@ static inline bool needsEventNumber()
    return true;
  }
  
@@ -145,7 +183,7 @@ index a09d3f4..9238c89 100644
    return true;
  }
  
-@@ -1676,9 +1696,34 @@ static inline bool needsEventNumber()
+@@ -1676,9 +1701,34 @@ static inline bool needsEventNumber()
  }
  
  // Quartz event tap support
@@ -180,7 +218,7 @@ index a09d3f4..9238c89 100644
  
    switch (type) {
    case kCGEventLeftMouseDown:
-@@ -1699,12 +1744,20 @@ static inline bool needsEventNumber()
+@@ -1699,12 +1749,20 @@ static inline bool needsEventNumber()
      // the move below instead of returning (leaking) it to local apps.
      computer->onMouseMove(event);
      break;
@@ -207,7 +245,7 @@ index a09d3f4..9238c89 100644
    case kCGEventKeyUp:
    case kCGEventFlagsChanged:
 diff --git a/src/lib/server/Server.cpp b/src/lib/server/Server.cpp
-index 4d5465c..714eb31 100644
+index 4d5465c..5401751 100644
 --- a/src/lib/server/Server.cpp
 +++ b/src/lib/server/Server.cpp
 @@ -7,6 +7,7 @@
@@ -218,16 +256,52 @@ index 4d5465c..714eb31 100644
  
  #include "base/IEventQueue.h"
  #include "base/Log.h"
-@@ -483,6 +484,8 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
+@@ -483,6 +484,9 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
      }
  #endif
  
 +    m_macShortcuts.leave(*m_active);
 +    m_pinch.reset();
++    m_edgeResistance.reset();
      // cut over
      m_active = dst;
  
-@@ -1270,7 +1273,19 @@ void Server::handleMotionSecondaryEvent(const Event &event)
+@@ -796,6 +800,17 @@ bool Server::isSwitchOkay(
+     return false;
+   }
+ 
++  int edge = -1; double outward = 0;
++  switch (dir) {
++    case Direction::Left: edge = 0; outward = -m_edgeDX; break;
++    case Direction::Right: edge = 1; outward = m_edgeDX; break;
++    case Direction::Top: edge = 2; outward = -m_edgeDY; break;
++    case Direction::Bottom: edge = 3; outward = m_edgeDY; break;
++    default: break;
++  }
++  if (!m_edgeResistance.allow(edge, getName(m_active) + ":" + getName(newComputer), outward))
++    return false;
++
+   // should we switch or not?
+   bool preventSwitch = false;
+   bool allowSwitch = false;
+@@ -865,6 +880,7 @@ bool Server::isSwitchOkay(
+ 
+ void Server::noSwitch(int32_t x, int32_t y)
+ {
++  m_edgeResistance.reset();
+   armSwitchTwoTap(x, y);
+   stopSwitchWait();
+ }
+@@ -1258,7 +1274,7 @@ void Server::handleButtonUpEvent(const Event &event)
+ void Server::handleMotionPrimaryEvent(const Event &event)
+ {
+   const auto *info = static_cast<IPlatformComputer::MotionInfo *>(event.getData());
+-  onMouseMovePrimary(info->m_x, info->m_y);
++  onMouseMovePrimary(info->m_x, info->m_y, info->m_dx, info->m_dy, info->m_raw);
+ }
+ 
+ void Server::handleMotionSecondaryEvent(const Event &event)
+@@ -1270,7 +1286,19 @@ void Server::handleMotionSecondaryEvent(const Event &event)
  void Server::handleWheelEvent(const Event &event)
  {
    const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
@@ -248,7 +322,7 @@ index 4d5465c..714eb31 100644
  }
  
  void Server::handleSwitchWaitTimeout()
-@@ -1539,6 +1554,8 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
+@@ -1539,6 +1567,8 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
  
    // relay
    if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
@@ -257,7 +331,7 @@ index 4d5465c..714eb31 100644
      m_active->keyDown(id, mask, button, lang);
    } else {
      if (!computers && m_keyboardBroadcasting) {
-@@ -1562,6 +1579,8 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
+@@ -1562,6 +1592,8 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
  
    // relay
    if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
@@ -266,7 +340,7 @@ index 4d5465c..714eb31 100644
      m_active->keyUp(id, mask, button);
    } else {
      if (!computers && m_keyboardBroadcasting) {
-@@ -1587,7 +1606,8 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
+@@ -1587,11 +1619,13 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
    assert(m_active != nullptr);
  
    // relay
@@ -276,10 +350,44 @@ index 4d5465c..714eb31 100644
  }
  
  void Server::onMouseDown(ButtonID id)
-@@ -1729,6 +1749,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+ {
++  m_edgeResistance.reset();
+   LOG_VERBOSE("onMouseDown id=%d", id);
+   assert(m_active != nullptr);
+ 
+@@ -1601,6 +1635,7 @@ void Server::onMouseDown(ButtonID id)
+ 
+ void Server::onMouseUp(ButtonID id)
+ {
++  m_edgeResistance.reset();
+   LOG_VERBOSE("onMouseUp id=%d", id);
+   assert(m_active != nullptr);
+ 
+@@ -1608,7 +1643,7 @@ void Server::onMouseUp(ButtonID id)
+   m_active->mouseUp(id);
+ }
+ 
+-bool Server::onMouseMovePrimary(int32_t x, int32_t y)
++bool Server::onMouseMovePrimary(int32_t x, int32_t y, int32_t dx, int32_t dy, bool raw)
+ {
+   LOG_VERBOSE("onMouseMovePrimary %d,%d", x, y);
+ 
+@@ -1625,6 +1660,9 @@ bool Server::onMouseMovePrimary(int32_t x, int32_t y)
+   // save current delta
+   m_xDelta = x - m_x;
+   m_yDelta = y - m_y;
++  m_edgeDX = raw ? dx : m_xDelta;
++  m_edgeDY = raw ? dy : m_yDelta;
++  m_edgeResistance.motion(m_edgeDX, m_edgeDY);
+ 
+   // save position
+   m_x = x;
+@@ -1729,6 +1767,12 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
      return;
    }
  
++  m_edgeDX = dx; m_edgeDY = dy;
++  m_edgeResistance.motion(m_edgeDX, m_edgeDY);
 +  const auto scaled = winlink::inputProfiles().pointer(getName(m_active), dx, dy);
 +  dx = scaled.first;
 +  dy = scaled.second;
@@ -287,7 +395,7 @@ index 4d5465c..714eb31 100644
    // if doing relative motion on secondary computers and we're locked
    // to the computer (which activates relative moves) then send a
    // relative mouse motion.  when we're doing this we pretend as if
-@@ -1877,11 +1901,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+@@ -1877,11 +1921,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
    }
  }
  
@@ -310,43 +418,50 @@ index 4d5465c..714eb31 100644
    // relay
    m_active->mouseWheel(xDelta, yDelta);
  }
-@@ -2043,6 +2077,8 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
+@@ -2043,6 +2097,9 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
      );
  
      // cut over
 +    m_macShortcuts.disconnected();
 +    m_pinch.reset();
++    m_edgeResistance.reset();
      m_active = m_primaryClient;
  
      // enter new computer (unless we already have because of the
 diff --git a/src/lib/server/Server.h b/src/lib/server/Server.h
-index 2bed086..e23ed7c 100644
+index 2bed086..a86ba4b 100644
 --- a/src/lib/server/Server.h
 +++ b/src/lib/server/Server.h
-@@ -16,6 +16,8 @@
+@@ -16,6 +16,9 @@
  #include "deskflow/KeyTypes.h"
  #include "deskflow/MouseTypes.h"
  #include "server/Config.h"
 +#include "server/WinLinkMacShortcuts.h"
 +#include "server/WinLinkPinch.h"
++#include "server/WinLinkEdgeResistance.h"
  
  #include <climits>
  #include <map>
-@@ -334,7 +336,7 @@ private:
+@@ -332,9 +335,9 @@ private:
+   void onKeyRepeat(KeyID, KeyModifierMask, int32_t, KeyButton, const std::string &);
+   void onMouseDown(ButtonID);
    void onMouseUp(ButtonID);
-   bool onMouseMovePrimary(int32_t x, int32_t y);
+-  bool onMouseMovePrimary(int32_t x, int32_t y);
++  bool onMouseMovePrimary(int32_t x, int32_t y, int32_t dx = 0, int32_t dy = 0, bool raw = false);
    void onMouseMoveSecondary(int32_t dx, int32_t dy);
 -  void onMouseWheel(int32_t xDelta, int32_t yDelta);
 +  void onMouseWheel(int32_t xDelta, int32_t yDelta, bool momentum = false);
  
    // add client to list and attach event handlers for client
    bool addClient(BaseClientProxy *);
-@@ -461,6 +463,8 @@ private:
+@@ -461,6 +464,10 @@ private:
    // flag whether or not we have broadcasting enabled and the computers to
    // which we should send broadcasted keys.
    bool m_keyboardBroadcasting = false;
 +  winlink::MacShortcuts m_macShortcuts;
 +  winlink::Pinch m_pinch;
++  winlink::EdgeResistance m_edgeResistance{winlink::EdgeResistance::environment()};
++  double m_edgeDX = 0, m_edgeDY = 0;
  
    // computer locking (former scroll lock)
    bool m_lockedToComputer = false;

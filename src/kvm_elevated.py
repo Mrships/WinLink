@@ -127,12 +127,12 @@ class Link:
             if was:
                 self.on_line("__exit__ helper-gone")
 
-    def start(self, mode, input_profiles=None):
+    def start(self, mode, input_profiles=None, edge_distance=0):
         self.open()
         self.run += 1
         self.running = True
         _send(self.sock, {"op": "start", "mode": mode, "run": self.run,
-                          "input_profiles": input_profiles or {}}, self.lock)
+                          "input_profiles": input_profiles or {}, "edge_distance": edge_distance}, self.lock)
 
     def stop(self):
         self.run += 1                  # news of the run being stopped on purpose isn't "it stopped"
@@ -265,7 +265,7 @@ def helper_main(port, token):
                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             stdin=subprocess.DEVNULL, text=True, errors="replace",
                                             creationflags=NO_WINDOW,
-                                            env=kvm.input_environment(msg["mode"], msg.get("input_profiles")))
+                                            env=kvm.input_environment(msg["mode"], msg.get("input_profiles"), msg.get("edge_distance", 0)))
                     state["proc"], state["run"] = proc, run
                     threading.Thread(target=pump, args=(proc, run), daemon=True).start()
     except OSError:

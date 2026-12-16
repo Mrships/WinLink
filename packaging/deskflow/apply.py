@@ -12,4 +12,5 @@ shutil.copy2(here / "WinLinkInputProfiles.h", source / "src/lib/server/WinLinkIn
 shutil.copy2(here / "WinLinkMacShortcuts.h", source / "src/lib/server/WinLinkMacShortcuts.h")
 shutil.copy2(here / "WinLinkPinch.h", source / "src/lib/server/WinLinkPinch.h")
 shutil.copy2(here / "WinLinkMacGesture.h", source / "src/lib/platform/WinLinkMacGesture.h")
+shutil.copy2(here / "WinLinkEdgeResistance.h", source / "src/lib/server/WinLinkEdgeResistance.h")
 print("Applied WinLink per-device pointer, scrolling and native momentum support")

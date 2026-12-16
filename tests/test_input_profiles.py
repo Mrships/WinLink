@@ -95,6 +95,23 @@ class InputTests(unittest.TestCase):
         s.set_scroll_inertia("a", False)
         self.assertFalse(s.engine.input_profiles[s.clients["a"]["screen"]]["inertia"])
 
+    def test_edge_distance_restarts_server_once_and_preserves_profiles(self):
+        s = self.sharing
+        s._sync_phones = Mock()
+        s._expose = Mock()
+        s.conf.update(share=True, grid={"a": [1, 0]})
+        s.clients = {"a": {"screen": "pc-a", "fp": "a" * 64}}
+        s.role = "server"
+        s.set_edge_resistance(120)
+        self.assertEqual(s.engine.edge_distance, 120)
+        s.engine.start.assert_called_once_with("server")
+        s.set_edge_resistance(120)
+        s.engine.start.assert_called_once()
+        s.set_edge_resistance(0)
+        self.assertEqual(s.engine.edge_distance, 0)
+        self.assertEqual(s.engine.start.call_count, 2)
+        self.assertEqual(s.engine.input_profiles["pc-a"]["pointer"], 1)
+
     def test_environment_is_scoped_to_server_process(self):
         with patch.dict(os.environ, {kvm.PROFILE_ENV: "inherited-invalid-value"}):
             server = kvm.input_environment("server", {"pc": {"pointer": 0.5, "scroll": 2}})
@@ -153,6 +170,7 @@ class InputTests(unittest.TestCase):
             engine.start("server")
             env = popen.call_args.kwargs["env"]
             self.assertEqual(json.loads(env[kvm.PROFILE_ENV])["pc"]["scroll"], 2)
+            self.assertEqual(env[kvm.EDGE_ENV], "0")
 
     def test_elevated_engine_passes_only_profile_payload(self):
         link = kvm_elevated.Link(Mock())
@@ -164,6 +182,19 @@ class InputTests(unittest.TestCase):
     def test_chinese_names_generate_ascii_engine_identifiers(self):
         self.assertEqual(kvm.screen_name("雨辰的 MacBook Air", "abcd1234"), "MacBook_Air-abcd")
         self.assertEqual(kvm.screen_name("电脑", "abcd1234"), "computer-abcd")
+
+    def test_edge_distance_validation_persistence_and_environment(self):
+        self.sharing.set_edge_resistance(120)
+        self.assertEqual(Settings(self.settings.saved).data["kvm"]["edge_resistance"], 120)
+        for value in (True, -1, 301, 2.5, float("nan"), "60", None):
+            with self.assertRaises(ValueError):
+                self.sharing.set_edge_resistance(value)
+        with patch.dict(os.environ, {kvm.EDGE_ENV: "inherited"}):
+            self.assertEqual(kvm.input_environment("server", {}, 120)[kvm.EDGE_ENV], "120")
+            self.assertNotIn(kvm.EDGE_ENV, kvm.input_environment("client", {}, 120))
+        self.sharing.profiles_available = False
+        with self.assertRaises(ValueError):
+            self.sharing.set_edge_resistance(0)
 
     def test_feature_detection(self):
         path = Path(self.folder.name) / "core"

@@ -528,7 +528,7 @@ let savingInput = false, savingShortcut = false;
 
 function renderKvm(s) {
   const k = s.kvm;
-  if (!k || kvmDrag || savingInput || savingShortcut || document.activeElement?.matches("input[data-speed]")) return;
+  if (!k || kvmDrag || savingInput || savingShortcut || document.activeElement?.matches("input[data-speed], input[data-edge]")) return;
   let h;
   if (!k.available) {
     h = `<div class="row"><div class="icon">${I.keyboard}</div>
@@ -571,6 +571,11 @@ function renderKvm(s) {
         ${notes ? `<div class="kvm-notes">${notes}</div>` : ""}
         <div class="tray" id="kvm-tray">${waiting.length ? waiting.map(tile).join("") : `<span class="sub">${k.computers.length ? "Drag a screen here to take it out." : "Connect another computer or an Android phone to place it here."}</span>`}</div>
         <p class="hint">Arrange the screens the way they stand on your desk. Screens that touch are linked: the pointer moves across their shared edge. An Android phone placed here is used with this mouse and keyboard too (turn on WinLink in the phone's Accessibility settings).</p></div>`;
+      if (k.me.os === "mac") h += `<div class="input-profile"><div class="speed-control"><label for="edge-resistance">Screen edge resistance</label>
+        <input id="edge-resistance" type="range" min="0" max="300" step="10" value="${Number(k.edge_resistance ?? 60)}" data-edge
+          aria-label="${attr(WL_I18N.translate('Screen edge resistance'))}" aria-valuetext="${Number(k.edge_resistance ?? 60)} px" ${k.profiles_available ? "" : "disabled"}>
+        <output for="edge-resistance">${Number(k.edge_resistance ?? 60)} px</output></div>
+        <div class="sub">Push farther past the edge to cross screens. Higher values require more outward movement; 0 turns resistance off. Moving back inside resets it. Applies in both directions.</div></div>`;
       const mac = k.me.os === "mac";
       if (mac) h += `<div class="row"><div class="grow"><div class="name">Keyboard shortcut mode</div>
         <div class="sub">Choose the shortcuts used when controlling Windows. Your local Mac shortcuts stay unchanged.</div></div>
@@ -1034,16 +1039,18 @@ async function changeLanguage(language) {
 async function saveInputProfile(pid, kind, value) {
   if (savingInput || savingShortcut || !state?.kvm) return;
   savingInput = true;
-  document.querySelectorAll("input[data-speed], input[data-inertia], input[data-pinch], [data-act=kvm_reset_input_speed], [data-act=kvm_shortcut_mode]").forEach((el) => el.disabled = true);
+  document.querySelectorAll("input[data-speed], input[data-edge], input[data-inertia], input[data-pinch], [data-act=kvm_reset_input_speed], [data-act=kvm_shortcut_mode]").forEach((el) => el.disabled = true);
   try {
-    const result = window.pywebview ? await (kind === "pinch_zoom" ? api("kvm_pinch_zoom", pid, value)
+    const result = window.pywebview ? await (kind === "edge" ? api("kvm_edge_resistance", value)
+      : kind === "pinch_zoom" ? api("kvm_pinch_zoom", pid, value)
       : kind === "inertia" ? api("kvm_scroll_inertia", pid, value)
       : kind ? api("kvm_input_speed", pid, kind, value)
       : api("kvm_reset_input_speed", pid)) : true;
     if (result !== true) throw new Error("save");
+    if (kind === "edge") state.kvm.edge_resistance = value;
     const computer = state.kvm.computers.find((c) => c.id === pid);
     if (computer) computer.input_profile = kind ? {...computer.input_profile, [kind]: value} : {pointer: 1, scroll: 1, inertia: true, pinch_zoom: true};
-    toast("Speed saved. Reconnecting if needed.");
+    toast("Input setting saved. Reconnecting if needed.");
   } catch {
     toast("Could not save the setting. Try again.");
   } finally {
@@ -1055,7 +1062,7 @@ async function saveInputProfile(pid, kind, value) {
 async function saveShortcutMode(mode) {
   if (savingShortcut || savingInput || !state?.kvm || (state.kvm.swap_keys ? "mac" : "windows") === mode) return;
   savingShortcut = true;
-  document.querySelectorAll('[data-act="kvm_shortcut_mode"], input[data-speed], input[data-inertia], input[data-pinch], [data-act="kvm_reset_input_speed"]').forEach((el) => el.disabled = true);
+  document.querySelectorAll('[data-act="kvm_shortcut_mode"], input[data-speed], input[data-edge], input[data-inertia], input[data-pinch], [data-act="kvm_reset_input_speed"]').forEach((el) => el.disabled = true);
   try {
     if (window.pywebview && await api("kvm_shortcut_mode", mode) !== true) throw new Error("save");
     state.kvm.swap_keys = mode === "mac";
@@ -1101,8 +1108,8 @@ document.addEventListener("change", (e) => {
   if (e.target.matches("input[data-pinch]")) { saveInputProfile(e.target.dataset.id, "pinch_zoom", e.target.checked); return; }
   if (e.target.matches("input[data-inertia]")) { saveInputProfile(e.target.dataset.id, "inertia", e.target.checked); return; }
   if (e.target.id === "language-choice") { changeLanguage(e.target.value); return; }
-  if (e.target.matches("input[data-speed]")) {
-    saveInputProfile(e.target.dataset.id, e.target.dataset.speed, Number(e.target.value));
+  if (e.target.matches("input[data-speed], input[data-edge]")) {
+    saveInputProfile(e.target.dataset.id, e.target.hasAttribute("data-edge") ? "edge" : e.target.dataset.speed, Number(e.target.value));
     e.target.blur();
     return;
   }
@@ -1115,8 +1122,8 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.target.id === "days" && e.key === "Enter") e.target.blur(); });
 document.addEventListener("input", (e) => {
-  if (e.target.matches("input[data-speed]")) {
-    const value = Number(e.target.value).toFixed(2) + "×";
+  if (e.target.matches("input[data-speed], input[data-edge]")) {
+    const value = e.target.hasAttribute("data-edge") ? Number(e.target.value) + " px" : Number(e.target.value).toFixed(2) + "×";
     e.target.nextElementSibling.textContent = value;
     e.target.setAttribute("aria-valuetext", value);
   }
