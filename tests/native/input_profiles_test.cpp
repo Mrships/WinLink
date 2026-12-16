@@ -27,5 +27,11 @@ int main()
   check(invalid.pointer("pc", 7, 8) == std::pair<int32_t,int32_t>{7,8}, "invalid multiplier falls back safely");
   auto extreme = profiles.pointer("fast", std::numeric_limits<int32_t>::max(), std::numeric_limits<int32_t>::min());
   check(extreme.first == INT32_MAX && extreme.second == INT32_MIN, "extreme input cannot overflow");
+  winlink::InputProfiles mac(R"({"pc":{"mac_input":true,"pointer":1,"scroll":0.5}})");
+  check(mac.scroll("pc",120,-120)==std::pair<int32_t,int32_t>{-60,-60},"Mac to Windows reverses horizontal convention only");
+  check(mac.scroll("pc",20,-20,true)==std::pair<int32_t,int32_t>{-10,-10},"momentum uses the same horizontal convention");
+  check(mac.pinchZoom("pc") && !profiles.pinchZoom("slow"),"pinch enabled only for a configured Mac-to-Windows target");
+  winlink::InputProfiles off(R"({"pc":{"mac_input":true,"pinch_zoom":false}})");
+  check(!off.pinchZoom("pc"),"pinch can be disabled independently");
   std::cout << "11 native scaling and inertia checks passed\n";
 }

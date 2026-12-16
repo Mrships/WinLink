@@ -24,6 +24,7 @@ with sync_playwright() as p:
         kvm_reset_input_speed: async (...args) => { calls.push(['reset', ...args]); return true; }
       }};
       window.pywebview.api.kvm_shortcut_mode = async (...args) => { calls.push(['mode', ...args]); return true; };
+      window.pywebview.api.kvm_pinch_zoom = async (...args) => { calls.push(['pinch', ...args]); return true; };
       state.devices[0].name = 'Settings';
       state.kvm.computers[0].name = 'Settings';
       state.clipboard.history[0].preview = 'Share sound';
@@ -63,11 +64,15 @@ with sync_playwright() as p:
     page.locator('input[data-inertia][data-id="1"]').uncheck()
     page.wait_for_function("!savingInput")
     assert page.evaluate("calls.at(-1)") == ["inertia", "1", False]
+    page.locator('input[data-pinch][data-id="1"]').uncheck()
+    page.wait_for_function("!savingInput")
+    assert page.evaluate("calls.at(-1)") == ["pinch", "1", False]
     page.locator('[data-act="kvm_reset_input_speed"][data-id="1"]').click()
     page.wait_for_function("!savingInput")
     assert page.evaluate("calls.at(-1)") == ["reset", "1"]
     assert page.locator('input[data-speed="pointer"][data-id="1"]').input_value() == "1"
     assert page.locator('input[data-inertia][data-id="1"]').is_checked()
+    assert page.locator('input[data-pinch][data-id="1"]').is_checked()
     page.evaluate("() => { window.pywebview.api.kvm_input_speed = () => new Promise(resolve => { window.finishSave = resolve; }); }")
     page.locator('input[data-speed="pointer"][data-id="1"]').evaluate(
         "el => {el.value='1.25';el.dispatchEvent(new Event('change',{bubbles:true}));}")
@@ -95,6 +100,7 @@ with sync_playwright() as p:
     page.evaluate("state.kvm.profiles_available=false; render(state); go('devices')")
     assert page.locator('input[data-speed]:enabled').count() == 0
     assert page.locator('input[data-inertia]:enabled').count() == 0
+    assert page.locator('input[data-pinch]:enabled').count() == 0
     # Client-only mode has no sliders controlling the wrong machine.
     page.evaluate("state.kvm.share=false; state.kvm.role='client'; render(state)")
     assert page.locator('input[data-speed]').count() == 0

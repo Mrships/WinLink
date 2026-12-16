@@ -53,6 +53,7 @@ class MacShortcuts
   }
 
 public:
+  bool switching() const { return m_active; }
   template<class Client>
   bool down(Client &client, bool enabled, uint32_t id, uint32_t mask, uint16_t button, const std::string &lang)
   {

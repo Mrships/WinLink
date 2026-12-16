@@ -598,6 +598,10 @@ function renderKvm(s) {
           <div class="sub">Keep macOS's natural deceleration after lifting your fingers. Requires scrolling with inertia enabled on the Mac.</div></div>
           <label class="switch"><input type="checkbox" data-inertia data-id="${attr(c.id)}" aria-label="${attr(WL_I18N.translate('Scroll inertia') + ' · ' + c.name)}"
             ${profile.inertia !== false ? "checked" : ""} ${k.profiles_available ? "" : "disabled"}><span></span></label></div>`;
+        if (mac) h += `<div class="row"><div class="grow"><div class="name">Pinch to zoom</div>
+          <div class="sub">Spread two fingers to zoom in; pinch to zoom out. Works in Windows apps supporting Control + mouse wheel. Independent of scrolling speed.</div></div>
+          <label class="switch"><input type="checkbox" data-pinch data-id="${attr(c.id)}" aria-label="${attr(WL_I18N.translate('Pinch to zoom') + ' · ' + c.name)}"
+            ${profile.pinch_zoom !== false ? "checked" : ""} ${k.profiles_available ? "" : "disabled"}><span></span></label></div>`;
         h += `<div class="sub">${k.profiles_available
           ? "Only affects this Windows computer. Scrolling covers both directions. Release the slider to save and apply; the connection may briefly reconnect."
           : "Speed controls need the enhanced Deskflow engine included with this build. Install it on the sharing computer."}</div></div>`;
@@ -1030,14 +1034,15 @@ async function changeLanguage(language) {
 async function saveInputProfile(pid, kind, value) {
   if (savingInput || savingShortcut || !state?.kvm) return;
   savingInput = true;
-  document.querySelectorAll("input[data-speed], input[data-inertia], [data-act=kvm_reset_input_speed], [data-act=kvm_shortcut_mode]").forEach((el) => el.disabled = true);
+  document.querySelectorAll("input[data-speed], input[data-inertia], input[data-pinch], [data-act=kvm_reset_input_speed], [data-act=kvm_shortcut_mode]").forEach((el) => el.disabled = true);
   try {
-    const result = window.pywebview ? await (kind === "inertia" ? api("kvm_scroll_inertia", pid, value)
+    const result = window.pywebview ? await (kind === "pinch_zoom" ? api("kvm_pinch_zoom", pid, value)
+      : kind === "inertia" ? api("kvm_scroll_inertia", pid, value)
       : kind ? api("kvm_input_speed", pid, kind, value)
       : api("kvm_reset_input_speed", pid)) : true;
     if (result !== true) throw new Error("save");
     const computer = state.kvm.computers.find((c) => c.id === pid);
-    if (computer) computer.input_profile = kind ? {...computer.input_profile, [kind]: value} : {pointer: 1, scroll: 1, inertia: true};
+    if (computer) computer.input_profile = kind ? {...computer.input_profile, [kind]: value} : {pointer: 1, scroll: 1, inertia: true, pinch_zoom: true};
     toast("Speed saved. Reconnecting if needed.");
   } catch {
     toast("Could not save the setting. Try again.");
@@ -1050,7 +1055,7 @@ async function saveInputProfile(pid, kind, value) {
 async function saveShortcutMode(mode) {
   if (savingShortcut || savingInput || !state?.kvm || (state.kvm.swap_keys ? "mac" : "windows") === mode) return;
   savingShortcut = true;
-  document.querySelectorAll('[data-act="kvm_shortcut_mode"], input[data-speed], input[data-inertia], [data-act="kvm_reset_input_speed"]').forEach((el) => el.disabled = true);
+  document.querySelectorAll('[data-act="kvm_shortcut_mode"], input[data-speed], input[data-inertia], input[data-pinch], [data-act="kvm_reset_input_speed"]').forEach((el) => el.disabled = true);
   try {
     if (window.pywebview && await api("kvm_shortcut_mode", mode) !== true) throw new Error("save");
     state.kvm.swap_keys = mode === "mac";
@@ -1093,6 +1098,7 @@ document.addEventListener("keydown", (e) => {
   for (const d of document.querySelectorAll("details.pick[open]")) { d.open = false; openPicks.delete(d.dataset.pick); }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.matches("input[data-pinch]")) { saveInputProfile(e.target.dataset.id, "pinch_zoom", e.target.checked); return; }
   if (e.target.matches("input[data-inertia]")) { saveInputProfile(e.target.dataset.id, "inertia", e.target.checked); return; }
   if (e.target.id === "language-choice") { changeLanguage(e.target.value); return; }
   if (e.target.matches("input[data-speed]")) {

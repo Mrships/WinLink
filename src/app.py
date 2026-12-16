@@ -392,6 +392,10 @@ class Api(metaclass=_SafeMethods):
         self._app.kvm.set_scroll_inertia(str(pid), on)
         return True
 
+    def kvm_pinch_zoom(self, pid, on):
+        self._app.kvm.set_pinch_zoom(str(pid), on)
+        return True
+
     def set_language(self, language):
         if language not in ("en", "zh-CN"):
             raise ValueError("Unsupported language")

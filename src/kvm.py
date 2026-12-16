@@ -62,6 +62,8 @@ def input_profiles(value):
             out[name] = {key: speed_value(profile.get(key, 1.0)) for key in ("pointer", "scroll")}
             out[name]["inertia"] = profile.get("inertia", True) if isinstance(profile.get("inertia", True), bool) else True
             out[name]["command_switch"] = profile.get("command_switch") is True
+            out[name]["mac_input"] = profile.get("mac_input") is True
+            out[name]["pinch_zoom"] = profile.get("pinch_zoom", True) if isinstance(profile.get("pinch_zoom", True), bool) else True
         except (ValueError, TypeError, OverflowError):
             continue
     return out
@@ -794,16 +796,22 @@ class Sharing:
         self.on_change()
 
     def set_scroll_inertia(self, pid, on):
+        self.set_input_option(pid, "inertia", on)
+
+    def set_pinch_zoom(self, pid, on):
+        self.set_input_option(pid, "pinch_zoom", on)
+
+    def set_input_option(self, pid, option, on):
         peer = self.node.peers.get(pid)
         if peer is None or peer.os != "windows" or not self.node.is_trusted(pid):
             raise ValueError("Choose a paired Windows computer")
-        if not isinstance(on, bool) or not self.profiles_available:
-            raise ValueError("Invalid inertia setting")
+        if option not in ("inertia", "pinch_zoom") or not isinstance(on, bool) or not self.profiles_available:
+            raise ValueError("Invalid input setting")
         with self.lock:
             profile = self.conf.setdefault("input_profiles", {}).setdefault(pid, {})
-            if profile.get("inertia", True) == on:
+            if profile.get(option, True) == on:
                 return
-            profile["inertia"] = on
+            profile[option] = on
             self._save()
             if self.role == "server":
                 self._apply_server()
@@ -858,6 +866,7 @@ class Sharing:
             return
         swapped = sorted(c["screen"] for pid, c in ready if self.swaps(self.node.peers.get(pid)))
         profiles = input_profiles({c["screen"]: {**self.conf.get("input_profiles", {}).get(pid, {}),
+                                               "mac_input": IS_MAC,
                                                "command_switch": IS_MAC and self.swaps(self.node.peers.get(pid))}
                                    for pid, c in ready if self.node.peers.get(pid) is not None
                                    and self.node.peers[pid].os == "windows"})
@@ -1322,7 +1331,7 @@ class Sharing:
             if pos is not None and p.id not in near:
                 text = "Not touching any screen: the pointer can't get there"
             raw_profile = self.conf.get("input_profiles", {}).get(p.id, {})
-            profile = input_profiles({"screen": raw_profile}).get("screen", {"pointer": 1.0, "scroll": 1.0, "inertia": True})
+            profile = input_profiles({"screen": raw_profile}).get("screen", {"pointer": 1.0, "scroll": 1.0, "inertia": True, "pinch_zoom": True})
             computers.append({"id": p.id, "name": p.name, "os": p.os, "pos": pos, "text": text,
                               "input_profile": profile,
                               "on": c.get("state") == "on", "reachable": pos is None or p.id in near})

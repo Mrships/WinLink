@@ -35,6 +35,8 @@ public:
       p.scroll = multiplier(profile.value("scroll").toDouble(1.0));
       p.inertia = profile.value("inertia").toBool(true);
       p.commandSwitch = profile.value("command_switch").toBool(false);
+      p.macInput = profile.value("mac_input").toBool(false);
+      p.pinchZoom = profile.value("pinch_zoom").toBool(true);
     }
   }
 
@@ -60,7 +62,7 @@ public:
     auto &p = it->second;
     if (momentum && !p.inertia)
       return {0, 0};
-    return {scale(x, p.scroll, p.sx), scale(y, p.scroll, p.sy)};
+    return {scale(x, p.macInput ? -p.scroll : p.scroll, p.sx), scale(y, p.scroll, p.sy)};
   }
 
   void endScroll() { m_scrollTarget.clear(); }
@@ -71,12 +73,19 @@ public:
     return it != m_profiles.end() && it->second.commandSwitch;
   }
 
+  bool pinchZoom(const std::string &name) const
+  {
+    const auto it = m_profiles.find(name);
+    return it != m_profiles.end() && it->second.macInput && it->second.pinchZoom;
+  }
+
 private:
   struct Profile
   {
     double pointer = 1.0, scroll = 1.0;
     bool inertia = true;
     bool commandSwitch = false;
+    bool macInput = false, pinchZoom = true;
     double px = 0.0, py = 0.0, sx = 0.0, sy = 0.0;
   };
   std::map<std::string, Profile> m_profiles;

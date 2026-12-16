@@ -10,4 +10,6 @@ subprocess.run(["git", "-C", str(source), "apply", "--check", str(here / "input-
 subprocess.run(["git", "-C", str(source), "apply", str(here / "input-profiles.patch")], check=True)
 shutil.copy2(here / "WinLinkInputProfiles.h", source / "src/lib/server/WinLinkInputProfiles.h")
 shutil.copy2(here / "WinLinkMacShortcuts.h", source / "src/lib/server/WinLinkMacShortcuts.h")
+shutil.copy2(here / "WinLinkPinch.h", source / "src/lib/server/WinLinkPinch.h")
+shutil.copy2(here / "WinLinkMacGesture.h", source / "src/lib/platform/WinLinkMacGesture.h")
 print("Applied WinLink per-device pointer, scrolling and native momentum support")

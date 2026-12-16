@@ -106,7 +106,19 @@ class InputTests(unittest.TestCase):
     def test_admin_boundary_discards_malformed_profiles(self):
         result = kvm.input_profiles({"pc": {"pointer": 2, "scroll": 0.5, "inertia": False},
                                      "bad\nname": {}, "nan": {"pointer": float("nan")}, "object": "bad"})
-        self.assertEqual(result, {"pc": {"pointer": 2, "scroll": 0.5, "inertia": False, "command_switch": False}})
+        self.assertEqual(result, {"pc": {"pointer": 2, "scroll": 0.5, "inertia": False, "command_switch": False,
+                                         "mac_input": False, "pinch_zoom": True}})
+
+    def test_pinch_switch_persists_and_resets_with_device(self):
+        self.sharing.set_pinch_zoom("a", False)
+        self.sharing.set_input_speed("a", "scroll", 0.5)
+        profile = Settings(self.settings.saved).data["kvm"]["input_profiles"]["a"]
+        self.assertFalse(profile["pinch_zoom"])
+        self.assertEqual(profile["scroll"], 0.5)
+        self.sharing.reset_input_speed("a")
+        self.assertNotIn("a", self.settings.saved["kvm"]["input_profiles"])
+        with self.assertRaises(ValueError):
+            self.sharing.set_pinch_zoom("a", "true")
 
     def test_command_switch_flag_is_explicit_and_validated(self):
         self.assertTrue(kvm.input_profiles({"pc": {"command_switch": True}})["pc"]["command_switch"])
@@ -122,6 +134,8 @@ class InputTests(unittest.TestCase):
         s.role = "server"
         with patch.object(kvm, "IS_MAC", True):
             s.set_swap_keys(True)
+            self.assertTrue(s.engine.input_profiles["pc-a"]["mac_input"])
+            self.assertTrue(s.engine.input_profiles["pc-a"]["pinch_zoom"])
             self.assertTrue(s.engine.input_profiles["pc-a"]["command_switch"])
             s.set_swap_keys(False)
             self.assertFalse(s.engine.input_profiles["pc-a"]["command_switch"])
@@ -129,6 +143,7 @@ class InputTests(unittest.TestCase):
         with patch.object(kvm, "IS_MAC", False):
             s.set_swap_keys(True)
             self.assertFalse(s.engine.input_profiles["pc-a"]["command_switch"])
+            self.assertFalse(s.engine.input_profiles["pc-a"]["mac_input"])
 
     def test_normal_engine_receives_profiles(self):
         engine = kvm.Engine("core", SimpleNamespace(settings="test.conf"), Mock())

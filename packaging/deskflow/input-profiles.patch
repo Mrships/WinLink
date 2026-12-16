@@ -1,8 +1,8 @@
 diff --git a/src/lib/deskflow/IPrimaryComputer.cpp b/src/lib/deskflow/IPrimaryComputer.cpp
-index 6b45882..b08118e 100644
+index 6b45882..5a345e5 100644
 --- a/src/lib/deskflow/IPrimaryComputer.cpp
 +++ b/src/lib/deskflow/IPrimaryComputer.cpp
-@@ -50,9 +50,10 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
+@@ -50,9 +50,13 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
  // IPrimaryComputer::WheelInfo
  //
  
@@ -11,14 +11,17 @@ index 6b45882..b08118e 100644
  {
    auto *info = (WheelInfo *)malloc(sizeof(WheelInfo));
 +  info->m_momentum = momentum;
++  info->m_magnify = false;
++  info->m_magnification = info->m_gestureTime = 0;
++  info->m_gesturePhase = info->m_gestureMask = 0;
    info->m_xDelta = xDelta;
    info->m_yDelta = yDelta;
    return info;
 diff --git a/src/lib/deskflow/IPrimaryComputer.h b/src/lib/deskflow/IPrimaryComputer.h
-index c0351bb..2170909 100644
+index c0351bb..720ac4c 100644
 --- a/src/lib/deskflow/IPrimaryComputer.h
 +++ b/src/lib/deskflow/IPrimaryComputer.h
-@@ -51,11 +51,12 @@ public:
+@@ -51,11 +51,15 @@ public:
    class WheelInfo
    {
    public:
@@ -29,11 +32,14 @@ index c0351bb..2170909 100644
      int32_t m_xDelta;
      int32_t m_yDelta;
 +    bool m_momentum;
++    bool m_magnify;
++    double m_magnification, m_gestureTime;
++    uint32_t m_gesturePhase, m_gestureMask;
    };
    //! Hot key event data
    class HotKeyInfo
 diff --git a/src/lib/platform/OSXComputer.h b/src/lib/platform/OSXComputer.h
-index 4a35070..643ec9f 100644
+index 4a35070..3543905 100644
 --- a/src/lib/platform/OSXComputer.h
 +++ b/src/lib/platform/OSXComputer.h
 @@ -118,7 +118,7 @@ private:
@@ -45,11 +51,88 @@ index 4a35070..643ec9f 100644
  
    void constructMouseButtonEventMap();
  
+@@ -167,6 +167,7 @@ private:
+ 
+   // Quartz event tap support
+   static CGEventRef handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
++  static CGEventRef handleCGGestureEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
+   static CGEventRef
+   handleCGInputEventSecondary(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon);
+ 
+@@ -304,6 +305,8 @@ private:
+   CFRunLoopSourceRef m_eventTapRLSR;
+   std::thread m_eventTapThread;
+   CFRunLoopRef m_eventTapRunLoop = nullptr;
++  CFMachPortRef m_gestureTapPort = nullptr;
++  CFRunLoopSourceRef m_gestureTapRLSR = nullptr;
+ 
+   // for double click coalescing.
+   double m_lastClickTime;
 diff --git a/src/lib/platform/OSXComputer.mm b/src/lib/platform/OSXComputer.mm
-index a09d3f4..4745a9c 100644
+index a09d3f4..9238c89 100644
 --- a/src/lib/platform/OSXComputer.mm
 +++ b/src/lib/platform/OSXComputer.mm
-@@ -1049,10 +1049,10 @@ static inline bool needsEventNumber()
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "platform/OSXComputer.h"
++#include "platform/WinLinkMacGesture.h"
+ 
+ #include "arch/Arch.h"
+ #include "arch/ArchException.h"
+@@ -33,7 +34,7 @@
+ #include "platform/OSXPasteboardPeeker.h"
+ #include "platform/OSXScreenSaver.h"
+ 
+-#include <AppKit/NSEvent.h>
++#import <AppKit/NSEvent.h>
+ #include <AvailabilityMacros.h>
+ #include <IOKit/hidsystem/event_status_driver.h>
+ #include <dispatch/dispatch.h>
+@@ -726,6 +727,16 @@ static inline bool needsEventNumber()
+   if (m_eventTapPort) {
+     m_eventTapRLSR = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, m_eventTapPort, 0);
+     if (m_eventTapRLSR) {
++      if (m_isPrimary) {
++        const CGEventMask gestures = CGEventMaskBit(NSEventTypeGesture) | CGEventMaskBit(NSEventTypeMagnify);
++        // Gestures are interpreted at the session stage. Keep the HID tap for
++        // existing keyboard shortcuts and handle only gestures with this tap.
++        m_gestureTapPort = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap,
++            kCGEventTapOptionDefault, gestures, handleCGGestureEvent, this);
++        if (m_gestureTapPort)
++          m_gestureTapRLSR = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, m_gestureTapPort, 0);
++        else LOG_WARN("pinch zoom: could not create the gesture event tap");
++      }
+       // Run the event tap on a dedicated thread with its own CFRunLoop so it fires
+       // independently of whatever event loop the calling thread runs (e.g. QCoreApplication).
+       // Use a semaphore to ensure m_eventTapRunLoop is set before enable() returns.
+@@ -733,9 +744,11 @@ static inline bool needsEventNumber()
+       m_eventTapThread = std::thread([this, sem]() {
+         m_eventTapRunLoop = CFRunLoopGetCurrent();
+         CFRunLoopAddSource(m_eventTapRunLoop, m_eventTapRLSR, kCFRunLoopDefaultMode);
++        if (m_gestureTapRLSR) CFRunLoopAddSource(m_eventTapRunLoop, m_gestureTapRLSR, kCFRunLoopDefaultMode);
+         dispatch_semaphore_signal(sem);
+         CFRunLoopRun();
+         CFRunLoopRemoveSource(CFRunLoopGetCurrent(), m_eventTapRLSR, kCFRunLoopDefaultMode);
++        if (m_gestureTapRLSR) CFRunLoopRemoveSource(CFRunLoopGetCurrent(), m_gestureTapRLSR, kCFRunLoopDefaultMode);
+         m_eventTapRunLoop = nullptr;
+       });
+       dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+@@ -772,6 +785,13 @@ static inline bool needsEventNumber()
+     CFRelease(m_eventTapPort);
+     m_eventTapPort = nullptr;
+   }
++  if (m_gestureTapRLSR) { CFRelease(m_gestureTapRLSR); m_gestureTapRLSR = nullptr; }
++  if (m_gestureTapPort) {
++    CGEventTapEnable(m_gestureTapPort, false);
++    CFMachPortInvalidate(m_gestureTapPort);
++    CFRelease(m_gestureTapPort);
++    m_gestureTapPort = nullptr;
++  }
+   // FIXME -- allow system to enter power saving mode
+ 
+   if (m_clipboardTimer != nullptr) {
+@@ -1049,10 +1069,10 @@ static inline bool needsEventNumber()
    return true;
  }
  
@@ -62,7 +145,42 @@ index a09d3f4..4745a9c 100644
    return true;
  }
  
-@@ -1699,12 +1699,20 @@ static inline bool needsEventNumber()
+@@ -1676,9 +1696,34 @@ static inline bool needsEventNumber()
+ }
+ 
+ // Quartz event tap support
++CGEventRef OSXComputer::handleCGGestureEvent(CGEventTapProxy, CGEventType type, CGEventRef event, void *refcon)
++{
++  auto *computer = static_cast<OSXComputer *>(refcon);
++  if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
++    if (computer->m_gestureTapPort && AXIsProcessTrusted()) CGEventTapEnable(computer->m_gestureTapPort, true);
++    return event;
++  }
++  if (computer->m_isOnComputer) return event;
++  winlink::Magnify gesture;
++  if (winlink::readMagnify(event, gesture)) {
++    auto *info = WheelInfo::alloc(0, 0);
++    info->m_magnify = true;
++    info->m_magnification = gesture.delta;
++    info->m_gesturePhase = gesture.phase;
++    info->m_gestureTime = gesture.time;
++    info->m_gestureMask = computer->m_keyState->getActiveModifiers();
++    if (gesture.phase & NSEventPhaseBegan) LOG_DEBUG("pinch zoom: magnify gesture captured");
++    computer->sendEvent(EventTypes::PrimaryComputerWheel, info);
++  }
++  return nullptr;
++}
++
+ CGEventRef OSXComputer::handleCGInputEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon)
+ {
+   OSXComputer *computer = (OSXComputer *)refcon;
++  // Let the session tap decode magnification; do not discard it at HID level.
++  if (computer->m_gestureTapRLSR && (type == static_cast<CGEventType>(NSEventTypeGesture) ||
++                                  type == static_cast<CGEventType>(NSEventTypeMagnify))) return event;
+ 
+   switch (type) {
+   case kCGEventLeftMouseDown:
+@@ -1699,12 +1744,20 @@ static inline bool needsEventNumber()
      // the move below instead of returning (leaking) it to local apps.
      computer->onMouseMove(event);
      break;
@@ -89,7 +207,7 @@ index a09d3f4..4745a9c 100644
    case kCGEventKeyUp:
    case kCGEventFlagsChanged:
 diff --git a/src/lib/server/Server.cpp b/src/lib/server/Server.cpp
-index 4d5465c..227e1c2 100644
+index 4d5465c..714eb31 100644
 --- a/src/lib/server/Server.cpp
 +++ b/src/lib/server/Server.cpp
 @@ -7,6 +7,7 @@
@@ -100,24 +218,37 @@ index 4d5465c..227e1c2 100644
  
  #include "base/IEventQueue.h"
  #include "base/Log.h"
-@@ -483,6 +484,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
+@@ -483,6 +484,8 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
      }
  #endif
  
 +    m_macShortcuts.leave(*m_active);
++    m_pinch.reset();
      // cut over
      m_active = dst;
  
-@@ -1270,7 +1272,7 @@ void Server::handleMotionSecondaryEvent(const Event &event)
+@@ -1270,7 +1273,19 @@ void Server::handleMotionSecondaryEvent(const Event &event)
  void Server::handleWheelEvent(const Event &event)
  {
    const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
 -  onMouseWheel(info->m_xDelta, info->m_yDelta);
++  if (info->m_magnify) {
++    const auto name = getName(m_active);
++    const bool swapped = winlink::inputProfiles().commandSwitch(name);
++    const uint32_t controlMask = swapped ? KeyModifierSuper : KeyModifierControl;
++    const bool plain = !(info->m_gestureMask & (KeyModifierShift | KeyModifierControl | KeyModifierAlt |
++                                               KeyModifierSuper | KeyModifierMeta | KeyModifierAltGr) & ~controlMask);
++    const bool enabled = m_active != m_primaryClient && winlink::inputProfiles().pinchZoom(name) &&
++                         plain && !m_macShortcuts.switching();
++    const int steps = m_pinch.update(name, info->m_magnification, info->m_gesturePhase, info->m_gestureTime, enabled);
++    winlink::Pinch::emit(*m_active, steps, swapped, (info->m_gestureMask & controlMask) != 0);
++    return;
++  }
 +  onMouseWheel(info->m_xDelta, info->m_yDelta, info->m_momentum);
  }
  
  void Server::handleSwitchWaitTimeout()
-@@ -1539,6 +1541,8 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
+@@ -1539,6 +1554,8 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
  
    // relay
    if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
@@ -126,7 +257,7 @@ index 4d5465c..227e1c2 100644
      m_active->keyDown(id, mask, button, lang);
    } else {
      if (!computers && m_keyboardBroadcasting) {
-@@ -1562,6 +1566,8 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
+@@ -1562,6 +1579,8 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
  
    // relay
    if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
@@ -135,7 +266,7 @@ index 4d5465c..227e1c2 100644
      m_active->keyUp(id, mask, button);
    } else {
      if (!computers && m_keyboardBroadcasting) {
-@@ -1587,7 +1593,8 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
+@@ -1587,7 +1606,8 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
    assert(m_active != nullptr);
  
    // relay
@@ -145,7 +276,7 @@ index 4d5465c..227e1c2 100644
  }
  
  void Server::onMouseDown(ButtonID id)
-@@ -1729,6 +1736,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+@@ -1729,6 +1749,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
      return;
    }
  
@@ -156,7 +287,7 @@ index 4d5465c..227e1c2 100644
    // if doing relative motion on secondary computers and we're locked
    // to the computer (which activates relative moves) then send a
    // relative mouse motion.  when we're doing this we pretend as if
-@@ -1877,11 +1888,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+@@ -1877,11 +1901,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
    }
  }
  
@@ -179,27 +310,29 @@ index 4d5465c..227e1c2 100644
    // relay
    m_active->mouseWheel(xDelta, yDelta);
  }
-@@ -2043,6 +2064,7 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
+@@ -2043,6 +2077,8 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
      );
  
      // cut over
 +    m_macShortcuts.disconnected();
++    m_pinch.reset();
      m_active = m_primaryClient;
  
      // enter new computer (unless we already have because of the
 diff --git a/src/lib/server/Server.h b/src/lib/server/Server.h
-index 2bed086..fa971c4 100644
+index 2bed086..e23ed7c 100644
 --- a/src/lib/server/Server.h
 +++ b/src/lib/server/Server.h
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,8 @@
  #include "deskflow/KeyTypes.h"
  #include "deskflow/MouseTypes.h"
  #include "server/Config.h"
 +#include "server/WinLinkMacShortcuts.h"
++#include "server/WinLinkPinch.h"
  
  #include <climits>
  #include <map>
-@@ -334,7 +335,7 @@ private:
+@@ -334,7 +336,7 @@ private:
    void onMouseUp(ButtonID);
    bool onMouseMovePrimary(int32_t x, int32_t y);
    void onMouseMoveSecondary(int32_t dx, int32_t dy);
@@ -208,11 +341,12 @@ index 2bed086..fa971c4 100644
  
    // add client to list and attach event handlers for client
    bool addClient(BaseClientProxy *);
-@@ -461,6 +462,7 @@ private:
+@@ -461,6 +463,8 @@ private:
    // flag whether or not we have broadcasting enabled and the computers to
    // which we should send broadcasted keys.
    bool m_keyboardBroadcasting = false;
 +  winlink::MacShortcuts m_macShortcuts;
++  winlink::Pinch m_pinch;
  
    // computer locking (former scroll lock)
    bool m_lockedToComputer = false;

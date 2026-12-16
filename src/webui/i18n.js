@@ -18,6 +18,7 @@ const WL_I18N = (() => {
     "Changes immediately and is remembered on this computer.": "立即切换，并在此电脑上保存语言选择。",
     "Pointer speed": "指针速度", "Two-finger scrolling speed": "双指滚动速度", "Restore defaults": "恢复默认",
     "Scroll inertia": "滚动惯性", "Keep macOS's natural deceleration after lifting your fingers. Requires scrolling with inertia enabled on the Mac.": "手指离开触控板后，保留 macOS 的自然减速效果。需先在 Mac 系统设置中启用滚动惯性。",
+    "Pinch to zoom": "双指缩放", "Spread two fingers to zoom in; pinch to zoom out. Works in Windows apps supporting Control + mouse wheel. Independent of scrolling speed.": "双指展开放大、合拢缩小，适用于支持 Ctrl 加滚轮缩放的 Windows 应用，不受滚动速度影响。",
     "Only affects this Windows computer. Scrolling covers both directions. Release the slider to save and apply; the connection may briefly reconnect.": "仅影响这台 Windows。滚动速度同时作用于横向和纵向。松开滑块后保存并应用，连接可能短暂重连。",
     "Speed controls need the enhanced Deskflow engine included with this build. Install it on the sharing computer.": "速度调节需要此版本附带的增强版 Deskflow 引擎，请在共享键鼠的电脑上安装。",
     "Could not save the setting. Try again.": "设置保存失败，请重试。", "Speed saved. Reconnecting if needed.": "速度已保存，连接将在需要时重新建立。",
