@@ -137,7 +137,7 @@ class PystrayIcon:
         items = [entry(i) for i in range(12)]
         menu = pystray.Menu(*items[:1], pystray.Menu.SEPARATOR, *items[1:],
                             pystray.Menu.SEPARATOR,
-                            pystray.MenuItem("Quit WinLink", lambda *_: app.quit()))
+                            pystray.MenuItem(lambda _: app.ui_text("Quit WinLink"), lambda *_: app.quit()))
         self.icon = pystray.Icon("winlink", image, "WinLink", menu)
         if IS_WIN:
             threading.Thread(target=self.icon.run, daemon=True, name="tray").start()
@@ -219,7 +219,7 @@ class MacMenuBar:
     def fill(self, menu):
         menu.removeAllItems()
         self.actions = []
-        entries = self.app.menu() + [None, ("Quit WinLink", self.app.quit, None)]
+        entries = self.app.menu() + [None, (self.app.ui_text("Quit WinLink"), self.app.quit, None)]
         for entry in entries:
             if entry is None:
                 menu.addItem_(self.NSMenuItem.separatorItem())

@@ -374,6 +374,27 @@ class Api(metaclass=_SafeMethods):
     def kvm_swap_keys(self, on):
         self._app.kvm.set_swap_keys(bool(on))
 
+    def kvm_input_speed(self, pid, kind, value):
+        self._app.kvm.set_input_speed(str(pid), str(kind), value)
+        return True
+
+    def kvm_reset_input_speed(self, pid):
+        self._app.kvm.reset_input_speed(str(pid))
+        return True
+
+    def kvm_scroll_inertia(self, pid, on):
+        self._app.kvm.set_scroll_inertia(str(pid), on)
+        return True
+
+    def set_language(self, language):
+        if language not in ("en", "zh-CN"):
+            raise ValueError("Unsupported language")
+        self._app.settings["language"] = language
+        if self._app.tray is not None:
+            self._app.tray.refresh()
+        self._app.dirty.set()
+        return True
+
     def kvm_elevated(self, on):
         self._app.kvm.set_elevated(bool(on))
 
@@ -557,6 +578,8 @@ class App:
         # Pass the page itself, not a URL: the web view can't serve a stale cached copy.
         with open(resource("webui", "index.html"), encoding="utf-8") as f:
             page = f.read()
+        with open(resource("webui", "i18n.js"), encoding="utf-8") as f:
+            page = page.replace("/* WINLINK_I18N */", f.read())
         self.window = webview.create_window(
             "WinLink", html=page, js_api=Api(self), width=940, height=660, min_size=(780, 540),
             background_color="#F4F4F2", text_select=False, hidden=self.hidden)
@@ -742,7 +765,21 @@ class App:
                           bool(self.settings["audio"])))
         items.append(("Connect from anywhere", lambda: (self.node.set_anywhere(not self.settings["anywhere"]),
                                                         self.dirty.set()), bool(self.settings["anywhere"])))
-        return items
+        return [(self.ui_text(label), action, checked) for label, action, checked in items]
+
+    def ui_text(self, text):
+        """Native menu labels; keep device names and diagnostic logs untouched."""
+        if self.settings.data.get("language") != "zh-CN":
+            return text
+        labels = {"Open WinLink": "打开 WinLink", "Quit WinLink": "退出 WinLink",
+                  "No devices connected": "暂无已连接设备", "Connect from anywhere": "跨网络连接",
+                  "Share this Mac's sound": "共享此 Mac 的声音", "Share this PC's sound": "共享此 PC 的声音"}
+        if text in labels:
+            return labels[text]
+        for prefix, translated in [("Connected: ", "已连接："), ("Playing sound from ", "正在播放来自此设备的声音：")]:
+            if text.startswith(prefix):
+                return translated + text[len(prefix):]
+        return text
 
     def quit(self):
         self._quit()
@@ -1056,6 +1093,7 @@ class App:
 
         extra = {"on": " · Tailscale app on"}.get(node.tailscale, "")
         return {
+            "language": self.settings.data.get("language", "en"),
             "me": {"name": node.name, "kind": "mac" if IS_MAC else "pc", "os": net.OS_NAME, "extra": extra},
             "devices": devices,
             "anywhere": self._anywhere_state(),

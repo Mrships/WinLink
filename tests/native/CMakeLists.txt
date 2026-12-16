@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.24)
+project(winlink_input_tests LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+find_package(Qt6 REQUIRED COMPONENTS Core)
+add_executable(input_profiles_test input_profiles_test.cpp)
+target_link_libraries(input_profiles_test PRIVATE Qt6::Core)
+enable_testing()
+add_test(NAME input_profiles COMMAND input_profiles_test)

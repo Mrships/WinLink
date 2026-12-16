@@ -1,0 +1,43 @@
+name: Input settings and languages
+on:
+  push:
+    paths: ["src/**", "tests/**", "packaging/deskflow/**", ".github/workflows/input-settings.yml"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q src
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install playwright
+      - run: playwright install --with-deps chromium
+      - run: python tests/ui_smoke.py
+  engine:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with: {repository: deskflow/deskflow, ref: v1.27.0, path: deskflow}
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: python packaging/deskflow/apply.py deskflow
+      - run: brew install qt ninja openssl
+      - run: cmake -S deskflow -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSKIP_BUILD_TESTS=ON -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl)"
+      - run: cmake --build build --target deskflow-core -j4
+      - run: cmake -S tests/native -B test-build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+      - run: cmake --build test-build && ctest --test-dir test-build --output-on-failure

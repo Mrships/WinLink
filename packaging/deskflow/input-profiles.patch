@@ -1,0 +1,158 @@
+diff --git a/src/lib/deskflow/IPrimaryComputer.cpp b/src/lib/deskflow/IPrimaryComputer.cpp
+index 6b45882..b08118e 100644
+--- a/src/lib/deskflow/IPrimaryComputer.cpp
++++ b/src/lib/deskflow/IPrimaryComputer.cpp
+@@ -50,9 +50,10 @@ IPrimaryComputer::MotionInfo *IPrimaryComputer::MotionInfo::alloc(int32_t x, int
+ // IPrimaryComputer::WheelInfo
+ //
+ 
+-IPrimaryComputer::WheelInfo *IPrimaryComputer::WheelInfo::alloc(int32_t xDelta, int32_t yDelta)
++IPrimaryComputer::WheelInfo *IPrimaryComputer::WheelInfo::alloc(int32_t xDelta, int32_t yDelta, bool momentum)
+ {
+   auto *info = (WheelInfo *)malloc(sizeof(WheelInfo));
++  info->m_momentum = momentum;
+   info->m_xDelta = xDelta;
+   info->m_yDelta = yDelta;
+   return info;
+diff --git a/src/lib/deskflow/IPrimaryComputer.h b/src/lib/deskflow/IPrimaryComputer.h
+index c0351bb..2170909 100644
+--- a/src/lib/deskflow/IPrimaryComputer.h
++++ b/src/lib/deskflow/IPrimaryComputer.h
+@@ -51,11 +51,12 @@ public:
+   class WheelInfo
+   {
+   public:
+-    static WheelInfo *alloc(int32_t xDelta, int32_t yDelta);
++    static WheelInfo *alloc(int32_t xDelta, int32_t yDelta, bool momentum = false);
+ 
+   public:
+     int32_t m_xDelta;
+     int32_t m_yDelta;
++    bool m_momentum;
+   };
+   //! Hot key event data
+   class HotKeyInfo
+diff --git a/src/lib/platform/OSXComputer.h b/src/lib/platform/OSXComputer.h
+index 4a35070..643ec9f 100644
+--- a/src/lib/platform/OSXComputer.h
++++ b/src/lib/platform/OSXComputer.h
+@@ -118,7 +118,7 @@ private:
+   // event, false if it is a mouseup event.  macButton is the index
+   // of the button pressed using the mac button mapping.
+   bool onMouseButton(bool pressed, uint16_t macButton);
+-  bool onMouseWheel(int32_t xDelta, int32_t yDelta) const;
++  bool onMouseWheel(int32_t xDelta, int32_t yDelta, bool momentum = false) const;
+ 
+   void constructMouseButtonEventMap();
+ 
+diff --git a/src/lib/platform/OSXComputer.mm b/src/lib/platform/OSXComputer.mm
+index a09d3f4..4745a9c 100644
+--- a/src/lib/platform/OSXComputer.mm
++++ b/src/lib/platform/OSXComputer.mm
+@@ -1049,10 +1049,10 @@ static inline bool needsEventNumber()
+   return true;
+ }
+ 
+-bool OSXComputer::onMouseWheel(int32_t xDelta, int32_t yDelta) const
++bool OSXComputer::onMouseWheel(int32_t xDelta, int32_t yDelta, bool momentum) const
+ {
+   LOG_VERBOSE("event: button wheel delta=%+d,%+d", xDelta, yDelta);
+-  sendEvent(EventTypes::PrimaryComputerWheel, WheelInfo::alloc(xDelta, yDelta));
++  sendEvent(EventTypes::PrimaryComputerWheel, WheelInfo::alloc(xDelta, yDelta, momentum));
+   return true;
+ }
+ 
+@@ -1699,12 +1699,20 @@ static inline bool needsEventNumber()
+     // the move below instead of returning (leaking) it to local apps.
+     computer->onMouseMove(event);
+     break;
+-  case kCGEventScrollWheel:
+-    computer->onMouseWheel(
+-        computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis2)),
+-        computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis1))
+-    );
++  case kCGEventScrollWheel: {
++    const bool continuous = CGEventGetIntegerValueField(event, kCGScrollWheelEventIsContinuous) != 0;
++    const bool momentum = CGEventGetIntegerValueField(event, kCGScrollWheelEventMomentumPhase) != 0;
++    // Preserve macOS's own deceleration and small momentum events. Integer line deltas
++    // discard the end of a trackpad gesture. 120 wheel units correspond to 40 points.
++    const auto x = continuous
++        ? static_cast<int32_t>(std::round(CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis2) * 3.0))
++        : computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis2));
++    const auto y = continuous
++        ? static_cast<int32_t>(std::round(CGEventGetDoubleValueField(event, kCGScrollWheelEventPointDeltaAxis1) * 3.0))
++        : computer->mapScrollWheelToDeskflow(CGEventGetIntegerValueField(event, kCGScrollWheelEventDeltaAxis1));
++    computer->onMouseWheel(x, y, momentum);
+     break;
++  }
+   case kCGEventKeyDown:
+   case kCGEventKeyUp:
+   case kCGEventFlagsChanged:
+diff --git a/src/lib/server/Server.cpp b/src/lib/server/Server.cpp
+index 4d5465c..fe697c5 100644
+--- a/src/lib/server/Server.cpp
++++ b/src/lib/server/Server.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "server/Server.h"
++#include "server/WinLinkInputProfiles.h"
+ 
+ #include "base/IEventQueue.h"
+ #include "base/Log.h"
+@@ -1270,7 +1271,7 @@ void Server::handleMotionSecondaryEvent(const Event &event)
+ void Server::handleWheelEvent(const Event &event)
+ {
+   const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
+-  onMouseWheel(info->m_xDelta, info->m_yDelta);
++  onMouseWheel(info->m_xDelta, info->m_yDelta, info->m_momentum);
+ }
+ 
+ void Server::handleSwitchWaitTimeout()
+@@ -1729,6 +1730,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+     return;
+   }
+ 
++  const auto scaled = winlink::inputProfiles().pointer(getName(m_active), dx, dy);
++  dx = scaled.first;
++  dy = scaled.second;
++
+   // if doing relative motion on secondary computers and we're locked
+   // to the computer (which activates relative moves) then send a
+   // relative mouse motion.  when we're doing this we pretend as if
+@@ -1877,11 +1882,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+   }
+ }
+ 
+-void Server::onMouseWheel(int32_t xDelta, int32_t yDelta)
++void Server::onMouseWheel(int32_t xDelta, int32_t yDelta, bool momentum)
+ {
+   LOG_VERBOSE("onMouseWheel %+d,%+d", xDelta, yDelta);
+   assert(m_active != nullptr);
+ 
++  if (m_active != m_primaryClient) {
++    const auto scaled = winlink::inputProfiles().scroll(getName(m_active), xDelta, yDelta, momentum);
++    xDelta = scaled.first;
++    yDelta = scaled.second;
++    if (xDelta == 0 && yDelta == 0)
++      return;
++  } else {
++    winlink::inputProfiles().endScroll();
++  }
++
+   // relay
+   m_active->mouseWheel(xDelta, yDelta);
+ }
+diff --git a/src/lib/server/Server.h b/src/lib/server/Server.h
+index 2bed086..4814b9c 100644
+--- a/src/lib/server/Server.h
++++ b/src/lib/server/Server.h
+@@ -334,7 +334,7 @@ private:
+   void onMouseUp(ButtonID);
+   bool onMouseMovePrimary(int32_t x, int32_t y);
+   void onMouseMoveSecondary(int32_t dx, int32_t dy);
+-  void onMouseWheel(int32_t xDelta, int32_t yDelta);
++  void onMouseWheel(int32_t xDelta, int32_t yDelta, bool momentum = false);
+ 
+   // add client to list and attach event handlers for client
+   bool addClient(BaseClientProxy *);

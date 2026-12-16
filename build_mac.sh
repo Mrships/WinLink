@@ -33,6 +33,7 @@ if [ -d "$L/bin/Deskflow.app" ]; then
   mkdir -p build/dist/WinLink.app/Contents/Library
   ditto "$L/bin/Deskflow.app" build/dist/WinLink.app/Contents/Library/Deskflow.app
   cp "$L"/bin/Deskflow-*.txt build/dist/WinLink.app/Contents/Library/ 2>/dev/null || true   # its licence and source
+  cp "$L/bin/Deskflow-source.tar.gz" build/dist/WinLink.app/Contents/Library/ 2>/dev/null || true
   # Re-sign Deskflow with WinLink's identity, inside out and without the hardened runtime: macOS won't
   # load its Qt frameworks into deskflow-core if the two end up signed by different teams ("different
   # Team IDs"), and the --deep below doesn't reach into Contents/Library.

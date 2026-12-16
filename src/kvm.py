@@ -15,6 +15,8 @@ Phones can be placed in the arrangement too: see kvm_phone.py.
 
 import datetime
 import logging
+import json
+import math
 import os
 import re
 import secrets
@@ -33,6 +35,61 @@ IS_MAC = sys.platform == "darwin"
 PORT = int(os.environ.get("LINK_KVM_PORT", 24810))   # not Deskflow's usual 24800: yours isn't disturbed
 STEP = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
 GRID_LIMIT = 6          # positions -6..6 on each axis: plenty of desk
+PROFILE_ENV = "WINLINK_INPUT_PROFILES_V1"
+
+
+def speed_value(value):
+    """A finite, explicit multiplier. Never silently accept invalid UI/peer input."""
+    if isinstance(value, bool):
+        raise ValueError("Invalid speed")
+    value = float(value)
+    if not math.isfinite(value) or not 0.25 <= value <= 3.0:
+        raise ValueError("Speed must be between 0.25 and 3.00")
+    return round(value, 2)
+
+
+def input_profiles(value):
+    """Validate profiles again at the administrator boundary; no environment names are accepted."""
+    out = {}
+    if not isinstance(value, dict):
+        return out
+    for name, profile in list(value.items())[:128]:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", name):
+            continue
+        if not isinstance(profile, dict):
+            continue
+        try:
+            out[name] = {key: speed_value(profile.get(key, 1.0)) for key in ("pointer", "scroll")}
+            out[name]["inertia"] = profile.get("inertia", True) if isinstance(profile.get("inertia", True), bool) else True
+        except (ValueError, TypeError, OverflowError):
+            continue
+    return out
+
+
+def input_environment(mode, profiles):
+    env = os.environ.copy()
+    # Only the sharing engine scales input. Clients never scale it for a second time.
+    env.pop(PROFILE_ENV, None)
+    if mode == "server":
+        env[PROFILE_ENV] = json.dumps(input_profiles(profiles), separators=(",", ":"))
+    return env
+
+
+def supports_input_profiles(core):
+    """Detect our extension instead of presenting controls an ordinary engine would ignore."""
+    if not core:
+        return False
+    marker = PROFILE_ENV.encode("ascii")
+    try:
+        with open(core, "rb") as f:
+            tail = b""
+            while chunk := f.read(1024 * 1024):
+                if marker in tail + chunk:
+                    return True
+                tail = chunk[-len(marker):]
+    except OSError:
+        pass
+    return False
 
 
 def links(positions):
@@ -123,7 +180,7 @@ def core_version(core):
 
 def screen_name(device_name, device_id):
     """A name Deskflow accepts (letters, digits, - _ .) that's still recognisable, and unique."""
-    clean = re.sub(r"[^\w\-.]", "", re.sub(r"\s+", "_", device_name.strip()))
+    clean = re.sub(r"[^A-Za-z0-9_\-.]", "", re.sub(r"\s+", "_", device_name.strip()))
     clean = clean.strip("-_.")[:40] or "computer"
     return f"{clean}-{device_id[:4]}"
 
@@ -298,6 +355,7 @@ class Engine:
         self.elevated = False          # Windows: run it with administrator rights (kvm_elevated.py)
         self.link = None
         self.problem = ""              # why administrator rights aren't in use, if they were wanted
+        self.input_profiles = {}
 
     @property
     def running(self):
@@ -337,7 +395,7 @@ class Engine:
         if self.link is None:
             self.link = kvm_elevated.Link(self.on_event)
         try:
-            self.link.start(mode)
+            self.link.start(mode, self.input_profiles)
         except kvm_elevated.Declined as e:
             self.problem = f"Not over admin windows: {e}."
             self.elevated = False              # don't ask again until it's switched on again
@@ -364,7 +422,8 @@ class Engine:
                 core = portable_core(core, os.path.join(self.files.folder, "engine"))
             self.proc = subprocess.Popen([core, mode, "--settings", self.files.settings, "--new-instance"],
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                         text=True, errors="replace", creationflags=flags)
+                                         text=True, errors="replace", creationflags=flags,
+                                         env=input_environment(mode, self.input_profiles))
             proc = self.proc
         threading.Thread(target=self._read, args=(proc,), daemon=True, name=f"deskflow {mode}").start()
         log.info("keyboard and mouse: deskflow-core %s started", mode)
@@ -616,6 +675,7 @@ class Sharing:
                 log.info("keyboard and mouse: Deskflow %s is too old (needs %d.%d+)", self.outdated, *MIN_VERSION)
                 core = None
         self.core = core
+        self.profiles_available = supports_input_profiles(core)
         self.engine = Engine(core, self.files, self._on_line) if core else None
         if self.engine is not None and self.conf.get("elevated") and IS_WIN:
             self.engine.elevated = True        # asked for (Windows' prompt) the first time it starts
@@ -700,6 +760,54 @@ class Sharing:
                 self._apply_server()                    # restarts Deskflow with the new keys
         self.on_change()
 
+    def set_input_speed(self, pid, kind, value):
+        """Profiles belong to a paired Windows device ID, not its changeable display name."""
+        peer = self.node.peers.get(pid)
+        if peer is None or peer.os != "windows" or not self.node.is_trusted(pid):
+            raise ValueError("Choose a paired Windows computer")
+        if kind not in ("pointer", "scroll"):
+            raise ValueError("Unknown speed setting")
+        if not self.profiles_available:
+            raise ValueError("Install the WinLink speed-enabled engine first")
+        value = speed_value(value)
+        with self.lock:
+            profiles = self.conf.setdefault("input_profiles", {})
+            profile = profiles.setdefault(pid, {"pointer": 1.0, "scroll": 1.0})
+            if profile.get(kind, 1.0) == value:
+                return
+            profile[kind] = value
+            self._save()
+            if self.role == "server":
+                self._apply_server()
+        self.on_change()
+
+    def reset_input_speed(self, pid):
+        peer = self.node.peers.get(pid)
+        if peer is None or peer.os != "windows" or not self.node.is_trusted(pid):
+            raise ValueError("Choose a paired Windows computer")
+        with self.lock:
+            self.conf.setdefault("input_profiles", {}).pop(pid, None)
+            self._save()
+            if self.role == "server":
+                self._apply_server()
+        self.on_change()
+
+    def set_scroll_inertia(self, pid, on):
+        peer = self.node.peers.get(pid)
+        if peer is None or peer.os != "windows" or not self.node.is_trusted(pid):
+            raise ValueError("Choose a paired Windows computer")
+        if not isinstance(on, bool) or not self.profiles_available:
+            raise ValueError("Invalid inertia setting")
+        with self.lock:
+            profile = self.conf.setdefault("input_profiles", {}).setdefault(pid, {})
+            if profile.get("inertia", True) == on:
+                return
+            profile["inertia"] = on
+            self._save()
+            if self.role == "server":
+                self._apply_server()
+        self.on_change()
+
     def refresh(self):
         """Called when devices connect or disconnect: invite computers placed next to this one."""
         with self.lock:
@@ -748,14 +856,18 @@ class Sharing:
                            "Waiting for the other computers to answer.")
             return
         swapped = sorted(c["screen"] for pid, c in ready if self.swaps(self.node.peers.get(pid)))
+        profiles = input_profiles({c["screen"]: self.conf.get("input_profiles", {}).get(pid, {})
+                                   for pid, c in ready if self.node.peers.get(pid) is not None
+                                   and self.node.peers[pid].os == "windows"})
         key = tuple(sorted((n, xy) for n, xy in positions.items())) + tuple(sorted(c["fp"] for _, c in ready)) \
-            + ("swap",) + tuple(swapped)
+            + ("swap",) + tuple(swapped) + (json.dumps(profiles, sort_keys=True),)
         if key == self.applied and self.engine.running:
             self._sync_phones(ready)
             return
         self.files.trust("clients", sorted({c["fp"] for _, c in ready}))
         self.files.write_settings(me, screens=list(positions), swapped=swapped)
         self.files.write_layout(positions)
+        self.engine.input_profiles = profiles
         self.applied = key
         self.role = "server"
         self.engine.start("server")
@@ -1207,7 +1319,10 @@ class Sharing:
             pos = grid.get(p.id)
             if pos is not None and p.id not in near:
                 text = "Not touching any screen: the pointer can't get there"
+            raw_profile = self.conf.get("input_profiles", {}).get(p.id, {})
+            profile = input_profiles({"screen": raw_profile}).get("screen", {"pointer": 1.0, "scroll": 1.0, "inertia": True})
             computers.append({"id": p.id, "name": p.name, "os": p.os, "pos": pos, "text": text,
+                              "input_profile": profile,
                               "on": c.get("state") == "on", "reachable": pos is None or p.id in near})
         return {
             "available": self.core is not None,
@@ -1217,6 +1332,7 @@ class Sharing:
             "share": bool(self.conf.get("share")),
             "allow": bool(self.conf.get("allow", True)),
             "swap_keys": bool(self.conf.get("swap_keys", True)),
+            "profiles_available": self.profiles_available,
             "can_elevate": IS_WIN and self.engine is not None,
             "elevated": bool(self.conf.get("elevated")) and IS_WIN,
             "elevated_problem": self.engine.problem if self.engine is not None else "",

@@ -1,3 +1,24 @@
+# WinLink · Input Controls & 中文
+
+[简体中文](README.zh-CN.md) · [Input controls and build notes](docs/INPUT-CONTROLS.md) · [Upstream project](https://github.com/AG2M4N/WinLink)
+
+This fork adds Mac-side, per-Windows-computer pointer and two-finger scrolling controls, native scroll inertia, and a persistent English / Simplified Chinese desktop interface.
+
+- Two independent sliders with live numeric multipliers: **0.25×–3.00×**, in **0.05×** steps; default **1.00×**.
+- Profiles are saved by paired device ID. Local Mac pointer speed stays unchanged.
+- A **Scroll inertia** switch preserves macOS's natural deceleration for both scroll axes. Enable scrolling with inertia in the Mac's system settings; no second synthetic momentum stream is added.
+- **Restore defaults** resets only the selected computer, including inertia (on).
+- **Settings → Language** changes the desktop UI and native tray menu between English and 简体中文, without restarting. Device names, clipboard content and diagnostic logs remain original.
+- Let go of a slider to save/apply. Deskflow reconnects briefly when settings change; dragging previews the value without restarting on every movement.
+
+Install the enhanced build on the **Mac sharing its keyboard and mouse**. An existing compatible Windows WinLink / Deskflow client can keep receiving the standard protocol. An unmodified server engine shows the controls disabled instead of silently ignoring them.
+
+This is an independent modification of **AG2M4N/WinLink**, not an official upstream release. WinLink's original GPL-3.0 license and notices are retained. The separate Deskflow engine remains GPL-2.0-only with its OpenSSL exception; its patch, exact upstream revision and source-distribution notes are in [packaging/deskflow](packaging/deskflow). This fork's updater checks `Mrships/WinLink` so an upstream update cannot replace the custom features.
+
+![Per-Windows input controls](docs/screenshots/input-controls-zh.png)
+
+---
+
 <p align="center">
   <img src="assets/WinLink.png" width="96" alt="WinLink icon">
 </p>
@@ -508,7 +529,7 @@ packaging/  installers and packages        docs/  the Linux guide and screenshot
 
 WinLink is free software under the [GNU General Public License v3.0](LICENSE). Keyboard and mouse sharing
 runs [Deskflow](https://github.com/deskflow/deskflow) (GPL-2.0) as its own program; the Mac and Windows
-downloads include its engine, built from Deskflow's unmodified source. WinLink also builds on
+downloads include its engine, built from Deskflow's v1.27.0 source with the included WinLink input-profile patch. WinLink also builds on
 [Tailscale](https://github.com/tailscale/tailscale), [Opus](https://opus-codec.org),
 [pywebview](https://github.com/r0x0r/pywebview), [Expo](https://expo.dev),
 [React Native](https://reactnative.dev),

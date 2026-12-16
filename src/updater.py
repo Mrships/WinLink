@@ -33,7 +33,7 @@ import urllib.request
 
 log = logging.getLogger("winlink")
 
-REPO = "AG2M4N/WinLink"
+REPO = "Mrships/WinLink"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 PAGE = f"https://github.com/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"

@@ -58,7 +58,11 @@ jobs:
           - {name: Intel, arch: x86_64, runner: macos-15-intel, qt: 6.9.3, min_macos: "13"}
     steps:
       - uses: actions/checkout@v5
+        with: {path: winlink}
+      - uses: actions/checkout@v5
         with: {repository: deskflow/deskflow, ref: "${{ env.DESKFLOW_TAG }}", path: deskflow}
+      - name: Apply WinLink input profiles and native scrolling
+        run: python winlink/packaging/deskflow/apply.py deskflow
       - run: brew install --quiet openssl ninja
       - uses: jurplel/install-qt-action@v4
         env: {AQT_CONFIG: "${{ github.workspace }}/deskflow/.github/actions/install-dependencies/aqt.ini"}
@@ -87,6 +91,8 @@ jobs:
           cp deskflow/LICENSE out/Deskflow-LICENSE.txt
           printf 'Deskflow %s, GPL-2.0 (Deskflow-LICENSE.txt). Source code:\nhttps://github.com/deskflow/deskflow/tree/%s\n' \
             "$DESKFLOW_TAG" "$DESKFLOW_TAG" > out/Deskflow-SOURCE.txt
+          printf '\nWinLink input-profile and native momentum changes:\nhttps://github.com/Mrships/WinLink/tree/main/packaging/deskflow\nComplete modified source: Deskflow-source.tar.gz (included).\n' >> out/Deskflow-SOURCE.txt
+          tar -czf out/Deskflow-source.tar.gz --exclude=.git --exclude=build -C deskflow .
           tar -czf deskflow-mac.tgz -C out .        # a tarball keeps the app's symlinks and permissions
       - uses: actions/upload-artifact@v6
         with: {name: "deskflow-mac-${{ matrix.arch }}", path: deskflow-mac.tgz, retention-days: 7}
@@ -97,7 +103,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with: {path: winlink}
+      - uses: actions/checkout@v5
         with: {repository: deskflow/deskflow, ref: "${{ env.DESKFLOW_TAG }}", path: deskflow}
+      - name: Apply WinLink input profiles and native scrolling
+        run: python winlink/packaging/deskflow/apply.py deskflow
       - uses: TheMrMilchmann/setup-msvc-dev@v4
         with: {arch: amd64, spectre: true}
       - uses: jurplel/install-qt-action@v4
@@ -134,6 +144,8 @@ jobs:
           & out\deskflow-core.exe --version
           Copy-Item deskflow\LICENSE out\Deskflow-LICENSE.txt
           "Deskflow $env:DESKFLOW_TAG, GPL-2.0 (Deskflow-LICENSE.txt). Source code:`nhttps://github.com/deskflow/deskflow/tree/$env:DESKFLOW_TAG" | Set-Content out\Deskflow-SOURCE.txt
+          Add-Content out\Deskflow-SOURCE.txt "WinLink input-profile changes: https://github.com/Mrships/WinLink/tree/main/packaging/deskflow`nComplete modified source: Deskflow-source.tar.gz (included)."
+          tar -czf out/Deskflow-source.tar.gz --exclude=.git --exclude=build -C deskflow .
       - uses: actions/upload-artifact@v6
         with: {name: deskflow-windows-x64, path: out, retention-days: 7}
 
