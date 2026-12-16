@@ -89,7 +89,7 @@ index a09d3f4..4745a9c 100644
    case kCGEventKeyUp:
    case kCGEventFlagsChanged:
 diff --git a/src/lib/server/Server.cpp b/src/lib/server/Server.cpp
-index 4d5465c..fe697c5 100644
+index 4d5465c..227e1c2 100644
 --- a/src/lib/server/Server.cpp
 +++ b/src/lib/server/Server.cpp
 @@ -7,6 +7,7 @@
@@ -100,7 +100,15 @@ index 4d5465c..fe697c5 100644
  
  #include "base/IEventQueue.h"
  #include "base/Log.h"
-@@ -1270,7 +1271,7 @@ void Server::handleMotionSecondaryEvent(const Event &event)
+@@ -483,6 +484,7 @@ void Server::switchComputer(BaseClientProxy *dst, int32_t x, int32_t y, bool for
+     }
+ #endif
+ 
++    m_macShortcuts.leave(*m_active);
+     // cut over
+     m_active = dst;
+ 
+@@ -1270,7 +1272,7 @@ void Server::handleMotionSecondaryEvent(const Event &event)
  void Server::handleWheelEvent(const Event &event)
  {
    const auto *info = static_cast<IPlatformComputer::WheelInfo *>(event.getData());
@@ -109,7 +117,35 @@ index 4d5465c..fe697c5 100644
  }
  
  void Server::handleSwitchWaitTimeout()
-@@ -1729,6 +1730,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+@@ -1539,6 +1541,8 @@ void Server::onKeyDown(KeyID id, KeyModifierMask mask, KeyButton button, const s
+ 
+   // relay
+   if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
++    if (m_macShortcuts.down(*m_active, winlink::inputProfiles().commandSwitch(getName(m_active)), id, mask, button, lang))
++      return;
+     m_active->keyDown(id, mask, button, lang);
+   } else {
+     if (!computers && m_keyboardBroadcasting) {
+@@ -1562,6 +1566,8 @@ void Server::onKeyUp(KeyID id, KeyModifierMask mask, KeyButton button, const cha
+ 
+   // relay
+   if (!m_keyboardBroadcasting && IKeyState::KeyInfo::isDefault(computers)) {
++    if (m_macShortcuts.up(*m_active, winlink::inputProfiles().commandSwitch(getName(m_active)), id, mask, button))
++      return;
+     m_active->keyUp(id, mask, button);
+   } else {
+     if (!computers && m_keyboardBroadcasting) {
+@@ -1587,7 +1593,8 @@ void Server::onKeyRepeat(KeyID id, KeyModifierMask mask, int32_t count, KeyButto
+   assert(m_active != nullptr);
+ 
+   // relay
+-  m_active->keyRepeat(id, mask, count, button, lang);
++  if (!m_macShortcuts.repeat(*m_active, mask, count, button, lang))
++    m_active->keyRepeat(id, mask, count, button, lang);
+ }
+ 
+ void Server::onMouseDown(ButtonID id)
+@@ -1729,6 +1736,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
      return;
    }
  
@@ -120,7 +156,7 @@ index 4d5465c..fe697c5 100644
    // if doing relative motion on secondary computers and we're locked
    // to the computer (which activates relative moves) then send a
    // relative mouse motion.  when we're doing this we pretend as if
-@@ -1877,11 +1882,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
+@@ -1877,11 +1888,21 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
    }
  }
  
@@ -143,11 +179,27 @@ index 4d5465c..fe697c5 100644
    // relay
    m_active->mouseWheel(xDelta, yDelta);
  }
+@@ -2043,6 +2064,7 @@ void Server::forceLeaveClient(const BaseClientProxy *client)
+     );
+ 
+     // cut over
++    m_macShortcuts.disconnected();
+     m_active = m_primaryClient;
+ 
+     // enter new computer (unless we already have because of the
 diff --git a/src/lib/server/Server.h b/src/lib/server/Server.h
-index 2bed086..4814b9c 100644
+index 2bed086..fa971c4 100644
 --- a/src/lib/server/Server.h
 +++ b/src/lib/server/Server.h
-@@ -334,7 +334,7 @@ private:
+@@ -16,6 +16,7 @@
+ #include "deskflow/KeyTypes.h"
+ #include "deskflow/MouseTypes.h"
+ #include "server/Config.h"
++#include "server/WinLinkMacShortcuts.h"
+ 
+ #include <climits>
+ #include <map>
+@@ -334,7 +335,7 @@ private:
    void onMouseUp(ButtonID);
    bool onMouseMovePrimary(int32_t x, int32_t y);
    void onMouseMoveSecondary(int32_t dx, int32_t dy);
@@ -156,3 +208,11 @@ index 2bed086..4814b9c 100644
  
    // add client to list and attach event handlers for client
    bool addClient(BaseClientProxy *);
+@@ -461,6 +462,7 @@ private:
+   // flag whether or not we have broadcasting enabled and the computers to
+   // which we should send broadcasted keys.
+   bool m_keyboardBroadcasting = false;
++  winlink::MacShortcuts m_macShortcuts;
+ 
+   // computer locking (former scroll lock)
+   bool m_lockedToComputer = false;

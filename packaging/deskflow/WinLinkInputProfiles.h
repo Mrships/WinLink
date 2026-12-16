@@ -34,6 +34,7 @@ public:
       p.pointer = multiplier(profile.value("pointer").toDouble(1.0));
       p.scroll = multiplier(profile.value("scroll").toDouble(1.0));
       p.inertia = profile.value("inertia").toBool(true);
+      p.commandSwitch = profile.value("command_switch").toBool(false);
     }
   }
 
@@ -64,11 +65,18 @@ public:
 
   void endScroll() { m_scrollTarget.clear(); }
 
+  bool commandSwitch(const std::string &name) const
+  {
+    const auto it = m_profiles.find(name);
+    return it != m_profiles.end() && it->second.commandSwitch;
+  }
+
 private:
   struct Profile
   {
     double pointer = 1.0, scroll = 1.0;
     bool inertia = true;
+    bool commandSwitch = false;
     double px = 0.0, py = 0.0, sx = 0.0, sy = 0.0;
   };
   std::map<std::string, Profile> m_profiles;

@@ -4,6 +4,7 @@
 
 This fork adds Mac-side, per-Windows-computer pointer and two-finger scrolling controls, native scroll inertia, and a persistent English / Simplified Chinese desktop interface.
 
+- **Keyboard shortcut mode** buttons switch between Mac and Windows rules. Mac mode uses **⌘Tab** forward and **⌘ + backtick/tilde** backward, while **⌘C/V** keep copy/paste. Hold Command to cycle and release it to select.
 - Two independent sliders with live numeric multipliers: **0.25×–3.00×**, in **0.05×** steps; default **1.00×**.
 - Profiles are saved by paired device ID. Local Mac pointer speed stays unchanged.
 - A **Scroll inertia** switch preserves macOS's natural deceleration for both scroll axes. Enable scrolling with inertia in the Mac's system settings; no second synthetic momentum stream is added.

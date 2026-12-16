@@ -18,6 +18,18 @@
 
 ![Windows 独立速度与惯性设置](docs/screenshots/input-controls-zh.png)
 
+## 快捷键模式
+
+Mac 的“设备 → 键盘与鼠标”中新增 **Mac 模式 / Windows 模式** 按钮，选择后自动保存并应用。
+
+| 功能 | Mac 模式 | Windows 模式 |
+|---|---|---|
+| 复制／粘贴 | ⌘C／⌘V | Control+C／Control+V |
+| 正向切换应用 | ⌘Tab | Option+Tab |
+| 反向切换应用 | ⌘ 加反引号／波浪号键（` / ~） | Option+Shift+Tab |
+
+Mac 模式下按住 ⌘ 可以继续切换，松开后选定。Option 保持 Alt 的原有功能。切换模式可能短暂重连，不影响 Mac 本机快捷键。
+
 ## 使用方法
 
 1. 在共享键鼠的 Mac 上安装此修改版；Windows 可以继续使用已兼容的现有客户端。

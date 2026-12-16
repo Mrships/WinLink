@@ -56,3 +56,7 @@ ctest --test-dir build/input-tests --output-on-failure
 The browser checks exercise real DOM sliders and switches against an isolated native-API stand-in, including a pending-save redraw and a rejected save. Native checks execute the same C++ scaling/inertia implementation linked into the engine. They cannot establish real Windows application scrolling feel; test that on the actual Mac/Windows pair after installing the build.
 
 Builds are unsigned/ad-hoc signed unless `WINLINK_SIGN_IDENTITY` is configured. Keep the original application available while trying a new build, and grant the new build Accessibility access if macOS requests it. The local test package targets Apple Silicon; the release workflow retains separate Intel and Windows builds.
+
+## Command app switching (2026.12.16.1)
+
+On the sharing Mac, the Mac/Windows shortcut-mode buttons reuse the persisted `kvm.swap_keys` preference. Mac mode enables per-Windows `command_switch` profiles. The server adapter releases the ordinary Command-to-Control mapping while using Alt-Tab, keeps Alt down while Command is held, maps backtick/tilde to reverse cycling, and releases injected modifiers on screen exit or disconnect. It restores the ordinary mapping before another Command chord such as copy. Windows mode passes through the original keys. The protocol and Windows client are unchanged. The additional native lifecycle tests cover forward/reverse, repeat, both Command keys, restoring copy/paste, physical key mapping and late key-up events.

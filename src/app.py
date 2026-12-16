@@ -374,6 +374,12 @@ class Api(metaclass=_SafeMethods):
     def kvm_swap_keys(self, on):
         self._app.kvm.set_swap_keys(bool(on))
 
+    def kvm_shortcut_mode(self, mode):
+        if mode not in ("mac", "windows"):
+            raise ValueError("Unknown shortcut mode")
+        self._app.kvm.set_swap_keys(mode == "mac")
+        return True
+
     def kvm_input_speed(self, pid, kind, value):
         self._app.kvm.set_input_speed(str(pid), str(kind), value)
         return True

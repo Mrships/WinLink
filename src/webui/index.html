@@ -524,11 +524,11 @@ function render(s) {
 // ---------------------------------------------------------------- keyboard and mouse (Deskflow)
 const CELL_W = 128, CELL_H = 84, TILE_W = 114, TILE_H = 70;
 let kvmDrag = null;            // the tile being dragged (the card isn't redrawn meanwhile)
-let savingInput = false;
+let savingInput = false, savingShortcut = false;
 
 function renderKvm(s) {
   const k = s.kvm;
-  if (!k || kvmDrag || savingInput || document.activeElement?.matches("input[data-speed]")) return;
+  if (!k || kvmDrag || savingInput || savingShortcut || document.activeElement?.matches("input[data-speed]")) return;
   let h;
   if (!k.available) {
     h = `<div class="row"><div class="icon">${I.keyboard}</div>
@@ -572,7 +572,13 @@ function renderKvm(s) {
         <div class="tray" id="kvm-tray">${waiting.length ? waiting.map(tile).join("") : `<span class="sub">${k.computers.length ? "Drag a screen here to take it out." : "Connect another computer or an Android phone to place it here."}</span>`}</div>
         <p class="hint">Arrange the screens the way they stand on your desk. Screens that touch are linked: the pointer moves across their shared edge. An Android phone placed here is used with this mouse and keyboard too (turn on WinLink in the phone's Accessibility settings).</p></div>`;
       const mac = k.me.os === "mac";
-      h += `<div class="row"><div class="grow"><div class="name">Swap Ctrl and ⌘ between Mac and PC</div>
+      if (mac) h += `<div class="row"><div class="grow"><div class="name">Keyboard shortcut mode</div>
+        <div class="sub">Choose the shortcuts used when controlling Windows. Your local Mac shortcuts stay unchanged.</div></div>
+        ${seg("kvm_shortcut_mode", [["mac", "Mac mode"], ["windows", "Windows mode"]], k.swap_keys ? "mac" : "windows")}</div>
+        <div class="row"><div class="grow"><div class="sub">${k.swap_keys
+          ? "On Windows: ⌘Tab switches apps forward; ⌘ plus the backtick/tilde key switches backward. Hold ⌘ to keep switching, then release it to select. Copy and paste still use ⌘C and ⌘V."
+          : "Windows mode: Control+C/V copies and pastes, Option+Tab switches apps, and Command acts as the Windows key."}</div></div></div>`;
+      else h += `<div class="row"><div class="grow"><div class="name">Swap Ctrl and ⌘ between Mac and PC</div>
         <div class="sub">${mac ? "⌘C on this Mac is Ctrl+C on a PC (and Ctrl is the Windows key there)."
           : "Ctrl+C on this PC is ⌘C on a Mac (and the Windows key is Ctrl there)."} Off: every key stays as it is.</div></div>${sw("kvm_swap_keys", k.swap_keys)}</div>`;
       for (const c of k.computers.filter((c) => c.os === "windows")) {
@@ -1022,9 +1028,9 @@ async function changeLanguage(language) {
   }
 }
 async function saveInputProfile(pid, kind, value) {
-  if (savingInput || !state?.kvm) return;
+  if (savingInput || savingShortcut || !state?.kvm) return;
   savingInput = true;
-  document.querySelectorAll("input[data-speed], input[data-inertia], [data-act=kvm_reset_input_speed]").forEach((el) => el.disabled = true);
+  document.querySelectorAll("input[data-speed], input[data-inertia], [data-act=kvm_reset_input_speed], [data-act=kvm_shortcut_mode]").forEach((el) => el.disabled = true);
   try {
     const result = window.pywebview ? await (kind === "inertia" ? api("kvm_scroll_inertia", pid, value)
       : kind ? api("kvm_input_speed", pid, kind, value)
@@ -1041,12 +1047,28 @@ async function saveInputProfile(pid, kind, value) {
     if (state) { renderKvm(state); WL_I18N.localize($("kvm")); }
   }
 }
+async function saveShortcutMode(mode) {
+  if (savingShortcut || savingInput || !state?.kvm || (state.kvm.swap_keys ? "mac" : "windows") === mode) return;
+  savingShortcut = true;
+  document.querySelectorAll('[data-act="kvm_shortcut_mode"], input[data-speed], input[data-inertia], [data-act="kvm_reset_input_speed"]').forEach((el) => el.disabled = true);
+  try {
+    if (window.pywebview && await api("kvm_shortcut_mode", mode) !== true) throw new Error("save");
+    state.kvm.swap_keys = mode === "mac";
+    toast("Shortcut mode saved. Reconnecting if needed.");
+  } catch { toast("Could not save the setting. Try again."); }
+  finally {
+    savingShortcut = false;
+    delete last["kvm"];
+    if (state) { renderKvm(state); WL_I18N.localize($("kvm")); }
+  }
+}
 document.addEventListener("click", (e) => {
   const nav = e.target.closest("[data-go]"); if (nav) return go(nav.dataset.go);
   const sendBtn = e.target.closest("[data-go-files]"); if (sendBtn) { api("set_file_target", sendBtn.dataset.goFiles); return go("files"); }
   const el = e.target.closest("[data-act]");
   if (!el || el.tagName === "INPUT") return;
   const act = el.dataset.act;
+  if (act === "kvm_shortcut_mode") { saveShortcutMode(el.dataset.v); return; }
   if (act === "kvm_reset_input_speed") { saveInputProfile(el.dataset.id, null, 1); return; }
   if (act === "answer") api(act, el.dataset.id, el.dataset.v === "1");
   else if (act === "days_step") { const i = $("days"), v = Math.max(1, Math.min(365, (+i.value || 7) + +el.dataset.v)); i.value = v; api("set_cleanup_days", v); }

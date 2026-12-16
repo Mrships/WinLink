@@ -23,6 +23,7 @@ with sync_playwright() as p:
         kvm_scroll_inertia: async (...args) => { calls.push(['inertia', ...args]); return true; },
         kvm_reset_input_speed: async (...args) => { calls.push(['reset', ...args]); return true; }
       }};
+      window.pywebview.api.kvm_shortcut_mode = async (...args) => { calls.push(['mode', ...args]); return true; };
       state.devices[0].name = 'Settings';
       state.kvm.computers[0].name = 'Settings';
       state.clipboard.history[0].preview = 'Share sound';
@@ -36,6 +37,14 @@ with sync_playwright() as p:
     assert page.locator(".device .name [data-user-content]").first.text_content() == "Settings"
     assert page.locator("#clip-history [data-user-content]").first.text_content() == "Share sound"
     page.evaluate("go('devices')")
+    page.locator('[data-act="kvm_shortcut_mode"][data-v="windows"]').click()
+    page.wait_for_function("!savingShortcut")
+    assert page.evaluate("calls.at(-1)") == ["mode", "windows"]
+    assert "Option+Tab" in page.locator("#kvm").inner_text()
+    page.locator('[data-act="kvm_shortcut_mode"][data-v="mac"]').click()
+    page.wait_for_function("!savingShortcut")
+    assert page.evaluate("calls.at(-1)") == ["mode", "mac"]
+    assert "波浪号" in page.locator("#kvm").inner_text()
     slider = page.locator('input[data-speed="pointer"][data-id="1"]')
     assert slider.count() == 1 and slider.is_enabled()
     assert slider.get_attribute("aria-label").startswith("指针速度")

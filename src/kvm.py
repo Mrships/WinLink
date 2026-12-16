@@ -61,6 +61,7 @@ def input_profiles(value):
         try:
             out[name] = {key: speed_value(profile.get(key, 1.0)) for key in ("pointer", "scroll")}
             out[name]["inertia"] = profile.get("inertia", True) if isinstance(profile.get("inertia", True), bool) else True
+            out[name]["command_switch"] = profile.get("command_switch") is True
         except (ValueError, TypeError, OverflowError):
             continue
     return out
@@ -856,7 +857,8 @@ class Sharing:
                            "Waiting for the other computers to answer.")
             return
         swapped = sorted(c["screen"] for pid, c in ready if self.swaps(self.node.peers.get(pid)))
-        profiles = input_profiles({c["screen"]: self.conf.get("input_profiles", {}).get(pid, {})
+        profiles = input_profiles({c["screen"]: {**self.conf.get("input_profiles", {}).get(pid, {}),
+                                               "command_switch": IS_MAC and self.swaps(self.node.peers.get(pid))}
                                    for pid, c in ready if self.node.peers.get(pid) is not None
                                    and self.node.peers[pid].os == "windows"})
         key = tuple(sorted((n, xy) for n, xy in positions.items())) + tuple(sorted(c["fp"] for _, c in ready)) \

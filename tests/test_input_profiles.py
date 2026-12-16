@@ -106,7 +106,29 @@ class InputTests(unittest.TestCase):
     def test_admin_boundary_discards_malformed_profiles(self):
         result = kvm.input_profiles({"pc": {"pointer": 2, "scroll": 0.5, "inertia": False},
                                      "bad\nname": {}, "nan": {"pointer": float("nan")}, "object": "bad"})
-        self.assertEqual(result, {"pc": {"pointer": 2, "scroll": 0.5, "inertia": False}})
+        self.assertEqual(result, {"pc": {"pointer": 2, "scroll": 0.5, "inertia": False, "command_switch": False}})
+
+    def test_command_switch_flag_is_explicit_and_validated(self):
+        self.assertTrue(kvm.input_profiles({"pc": {"command_switch": True}})["pc"]["command_switch"])
+        for value in ("true", 1, None, False):
+            self.assertFalse(kvm.input_profiles({"pc": {"command_switch": value}})["pc"]["command_switch"])
+
+    def test_shortcut_mode_persists_and_controls_server_mapping(self):
+        s = self.sharing
+        s._sync_phones = Mock()
+        s._expose = Mock()
+        s.conf.update(share=True, grid={"a": [1, 0]})
+        s.clients = {"a": {"screen": "pc-a", "fp": "a" * 64}}
+        s.role = "server"
+        with patch.object(kvm, "IS_MAC", True):
+            s.set_swap_keys(True)
+            self.assertTrue(s.engine.input_profiles["pc-a"]["command_switch"])
+            s.set_swap_keys(False)
+            self.assertFalse(s.engine.input_profiles["pc-a"]["command_switch"])
+            self.assertFalse(Settings(self.settings.saved).data["kvm"]["swap_keys"])
+        with patch.object(kvm, "IS_MAC", False):
+            s.set_swap_keys(True)
+            self.assertFalse(s.engine.input_profiles["pc-a"]["command_switch"])
 
     def test_normal_engine_receives_profiles(self):
         engine = kvm.Engine("core", SimpleNamespace(settings="test.conf"), Mock())
